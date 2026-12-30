@@ -1043,7 +1043,9 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
 }
 
 export interface SceneLights {
+  hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
+  fill: THREE.DirectionalLight;
   follow(target: THREE.Vector3): void;
 }
 
@@ -1072,7 +1074,9 @@ export function createSceneLights(scene: THREE.Scene): SceneLights {
 
   const offset = new THREE.Vector3(45, 80, 35);
   return {
+    hemi,
     sun,
+    fill,
     follow(target: THREE.Vector3) {
       sun.position.copy(target).add(offset);
       sun.target.position.copy(target);

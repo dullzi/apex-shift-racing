@@ -871,7 +871,7 @@ kbd {
 }
 
 .help {
-  top: 198px;
+  top: 272px;
 }
 
 .mode-row {
@@ -1302,3 +1302,19 @@ kbd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+ 
+.mode-panel .map-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.mode-panel .map-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.mode-panel .map-group .seg {
+  padding: 3px 6px;
+  font-size: 10px;
+}
+

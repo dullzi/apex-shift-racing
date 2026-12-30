@@ -188,6 +188,7 @@ export class Hud {
   private retryBtn = el('res-retry');
   private modeGroup = el('mode-group');
   private diffGroup = el('diff-group');
+  private mapGroup = el('map-group');
   private rbToggle = el('rb-toggle') as HTMLInputElement;
   private pauseModeGroup = el('pause-mode-group');
   private pauseDiffGroup = el('pause-diff-group');
@@ -221,6 +222,19 @@ export class Hud {
       if (btn) onDifficulty(btn.dataset.diff as Difficulty);
     });
     this.rbToggle.addEventListener('change', () => onRubberBand(this.rbToggle.checked));
+  }
+
+  setMapHandlers(onMap: (id: string) => void) {
+    this.mapGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-map]') as HTMLButtonElement | null;
+      if (btn?.dataset.map) onMap(btn.dataset.map);
+    });
+  }
+
+  setMap(id: string) {
+    for (const btn of Array.from(this.mapGroup.querySelectorAll<HTMLButtonElement>('button[data-map]'))) {
+      btn.classList.toggle('on', btn.dataset.map === id);
+    }
   }
 
   setRaceMode(mode: 'race' | 'timetrial', difficulty: Difficulty, rubberBand: boolean) {

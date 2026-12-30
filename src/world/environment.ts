@@ -7,6 +7,7 @@ import {
   sampleAtDistance,
   type TrackData,
 } from './track';
+import { MAP_THEMES, type MapTheme } from './mapThemes';
 
 // ---------------------------------------------------------------------------
 // Procedural textures
@@ -183,7 +184,7 @@ function buildingGeometry(w: number, h: number, d: number): THREE.BufferGeometry
 }
 
 /** Night-city equirectangular sky used as the PBR reflection environment. */
-export function createNightEnvironmentTexture(): THREE.CanvasTexture {
+export function createNightEnvironmentTexture(theme: MapTheme = MAP_THEMES.downtown): THREE.CanvasTexture {
   const W = 512;
   const H = 256;
   const canvas = document.createElement('canvas');
@@ -191,11 +192,12 @@ export function createNightEnvironmentTexture(): THREE.CanvasTexture {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, '#04060d');
-  sky.addColorStop(0.42, '#0a1226');
-  sky.addColorStop(0.52, '#1b2748');
-  sky.addColorStop(0.58, '#0a0e1c');
-  sky.addColorStop(1, '#05070e');
+  const [top, upper, horizon, below] = theme.sky;
+  sky.addColorStop(0, top);
+  sky.addColorStop(0.42, upper);
+  sky.addColorStop(0.52, horizon);
+  sky.addColorStop(0.58, below);
+  sky.addColorStop(1, top);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
   // horizon glow bands (city haze)
@@ -245,7 +247,11 @@ export interface CityEnvironment {
 
 const TEXTURE_COUNT = 3;
 
-export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRenderer): CityEnvironment {
+export function createCityEnvironment(
+  track: TrackData,
+  renderer: THREE.WebGLRenderer,
+  theme: MapTheme = MAP_THEMES.downtown,
+): CityEnvironment {
   const group = new THREE.Group();
   group.name = 'City_Environment';
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -345,7 +351,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
   const buckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
   const farBuckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
   const billboardParts: { x: number; y: number; z: number; yaw: number; color: number }[] = [];
-  const neonColors = [0xb8773a, 0x8a6a7a, 0x5a6a8a, 0x9a7a3a, 0x4a6a9a];
+  const neonColors = theme.billboards;
 
   const clearOfTrack = (x: number, z: number, radius: number) => {
     for (let i = 0; i < track.samples.length; i += 6) {
@@ -380,16 +386,18 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
     }
   };
 
+  const nearDensity = Math.min(1, theme.buildings.near / 40);
+  const nearSkip = 1 - nearDensity * 0.78;
   for (let s = 0; s < track.length; s += 17) {
     const sm = sampleAtDistance(track, s + Math.random() * 10);
     for (const side of [-1, 1] as const) {
-      if (Math.random() < 0.22) continue;
+      if (Math.random() < nearSkip) continue;
       const w = 10 + Math.random() * 14;
       const d = 12 + Math.random() * 12;
       const dist = barrierOffsetAt(track, s) + 17 + Math.random() * 22 + Math.max(w, d) * 0.5;
       const x = sm.pos.x + sm.right.x * side * dist;
       const z = sm.pos.z + sm.right.z * side * dist;
-      const h = 16 + Math.random() * 52;
+      const h = theme.buildings.minH + Math.random() * (theme.buildings.maxH - theme.buildings.minH);
       if (!clearOfTrack(x, z, 15 + Math.max(w, d) * 0.75)) continue;
       addBuilding(x, z, w, h, d, Math.random() * Math.PI, sm.pos.x - x, sm.pos.z - z);
     }
@@ -397,14 +405,16 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
 
   // Distant skyline so the horizon reads as a city from any angle.
   const b = track.bounds;
-  for (let i = 0; i < 110; i++) {
+  const farCount = Math.round((110 * theme.buildings.far) / 120);
+  for (let i = 0; i < farCount; i++) {
     const ang = Math.random() * Math.PI * 2;
     const rx = (b.maxX - b.minX) / 2 + 90 + Math.random() * 260;
     const rz = (b.maxZ - b.minZ) / 2 + 90 + Math.random() * 260;
     const x = (b.maxX + b.minX) / 2 + Math.cos(ang) * rx;
     const z = (b.maxZ + b.minZ) / 2 + Math.sin(ang) * rz;
     if (!clearOfTrack(x, z, 60)) continue;
-    addBuilding(x, z, 16 + Math.random() * 18, 30 + Math.random() * 90, 16 + Math.random() * 18, Math.random() * Math.PI, 0, 0, true);
+    const farH = theme.buildings.minH * 1.3 + Math.random() * (theme.buildings.maxH - theme.buildings.minH) * 1.25;
+    addBuilding(x, z, 16 + Math.random() * 18, farH, 16 + Math.random() * 18, Math.random() * Math.PI, 0, 0, true);
   }
 
   // Lambert for the blocks beside the track (cheap, still lit by the sun/lights),
@@ -480,7 +490,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
   armGeo.translate(1.05, 7.45, 0);
   const bulbGeo = new THREE.BoxGeometry(0.62, 0.1, 0.28);
   bulbGeo.translate(2.0, 7.36, 0);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd6a0).multiplyScalar(1.9) });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.lamps).multiplyScalar(1.9) });
 
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampSites.length);
   const arms = new THREE.InstancedMesh(armGeo, poleMat, lampSites.length);
@@ -504,7 +514,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
   const LIGHT_POOL = 4;
   const lights: THREE.PointLight[] = [];
   for (let i = 0; i < LIGHT_POOL; i++) {
-    const light = new THREE.PointLight(0xffb454, 1, 24, 1.9);
+    const light = new THREE.PointLight(theme.lamps, 1, 24, 1.9);
     light.visible = false;
     group.add(light);
     lights.push(light);
@@ -514,6 +524,65 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
     const dz = -Math.sin(l.yaw);
     return new THREE.Vector3(l.x + dx * 2.0, l.y + 6.9, l.z + dz * 2.0);
   });
+
+  // --- Theme trees (leafy / palm / pine / scrub) --------------------------------
+  if (theme.trees > 0) {
+    const sites: { x: number; y: number; z: number; yaw: number; scale: number }[] = [];
+    const spacing = Math.max(12, track.length / theme.trees);
+    for (let s = 0; s < track.length; s += spacing) {
+      for (const side of [-1, 1] as const) {
+        if (Math.random() < 0.3) continue;
+        const sm = sampleAtDistance(track, s + Math.random() * spacing * 0.8);
+        const off = barrierOffsetAt(track, s) + 13 + Math.random() * 34;
+        const x = sm.pos.x + sm.right.x * side * off;
+        const z = sm.pos.z + sm.right.z * side * off;
+        if (distanceToShortcut(track, x, z) < track.shortcut.halfWidth + 9) continue;
+        sites.push({ x, y: sm.pos.y, z, yaw: Math.random() * Math.PI * 2, scale: 0.8 + Math.random() * 0.55 });
+      }
+    }
+    if (sites.length) {
+      const kind = theme.treeKind;
+      const trunkH = kind === 'scrub' ? 0.6 : kind === 'palm' ? 4.6 : 2.8;
+      const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, trunkH, 5);
+      trunkGeo.translate(0, trunkH / 2, 0);
+      let foliageGeo: THREE.BufferGeometry;
+      let foliageY: number;
+      if (kind === 'pine') {
+        foliageGeo = new THREE.ConeGeometry(1.6, 4.8, 6);
+        foliageY = 4.6;
+      } else if (kind === 'palm') {
+        foliageGeo = new THREE.SphereGeometry(1.9, 6, 4);
+        foliageGeo.scale(1, 0.45, 1);
+        foliageY = trunkH + 0.2;
+      } else if (kind === 'scrub') {
+        foliageGeo = new THREE.IcosahedronGeometry(1.0, 0);
+        foliageY = 0.7;
+      } else {
+        foliageGeo = new THREE.SphereGeometry(1.8, 7, 5);
+        foliageY = 4.2;
+      }
+      foliageGeo.translate(0, foliageY, 0);
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x2a2218 });
+      const foliageMat = new THREE.MeshLambertMaterial({
+        color: kind === 'scrub' ? 0x3a3524 : kind === 'pine' ? 0x12241a : 0x1a2c1c,
+      });
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, sites.length);
+      const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, sites.length);
+      sites.forEach((t, i) => {
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.yaw, 0);
+        dummy.scale.setScalar(t.scale);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        foliage.setMatrixAt(i, dummy.matrix);
+      });
+      for (const m of [trunks, foliage]) {
+        m.instanceMatrix.needsUpdate = true;
+        m.frustumCulled = false;
+        group.add(m);
+      }
+    }
+  }
 
   // --- Overpass bridges over the start straight -------------------------------
   for (const s of [66, 182]) {
