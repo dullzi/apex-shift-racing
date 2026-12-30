@@ -57,6 +57,7 @@ const _qInv = new THREE.Quaternion();
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _up = new THREE.Vector3(0, 1, 0);
 const _wheelPos = new THREE.Vector3();
+const _wheelWorld = new THREE.Vector3();
 const _down = new THREE.Vector3();
 const _upVec = new THREE.Vector3();
 
@@ -80,7 +81,14 @@ export function updateCarVisual(
     const len = ctrl.wheelSuspensionLength(i) ?? 0.3;
     if (hard) {
       // World-space wheel centre from the suspension raycast, converted to car-local space.
-      _wheelPos.set(hard.x, hard.y, hard.z).addScaledVector(_down, len).sub(bodyPos).applyQuaternion(_qInv);
+      _wheelWorld.set(hard.x, hard.y, hard.z).addScaledVector(_down, len);
+      // On contact, never let the tyre bottom dip below the road surface.
+      const contact = ctrl.wheelContactPoint(i);
+      if (contact) {
+        const radius = vehicle.config.wheels.radius;
+        _wheelWorld.y = Math.max(_wheelWorld.y, contact.y + radius);
+      }
+      _wheelPos.copy(_wheelWorld).sub(bodyPos).applyQuaternion(_qInv);
     } else {
       // Fallback: the wheel's rest position so a missed ray never drops it inside the body.
       _wheelPos.set(i % 2 === 0 ? -WHEEL_X : WHEEL_X, WHEEL_REST_Y, i < 2 ? WHEEL_Z : -WHEEL_Z);

@@ -101,10 +101,10 @@ export const VEHICLE_CONFIG: VehicleConfig = {
     ],
     suspensionRestLength: 0.3,
     maxSuspensionTravel: 0.22,
-    suspensionStiffness: 42,
-    suspensionCompression: 2.0,
-    suspensionRelaxation: 1.5,
-    maxSuspensionForce: 14000,
+    suspensionStiffness: 60,
+    suspensionCompression: 3.0,
+    suspensionRelaxation: 2.0,
+    maxSuspensionForce: 25000,
     sideFrictionStiffness: 1.0,
   },
   grip: {
@@ -138,7 +138,7 @@ export const VEHICLE_CONFIG: VehicleConfig = {
   },
   aero: {
     drag: 0.32,
-    downforce: 1.1,
+    downforce: 5,
   },
   assist: {
     angularDamping: 0.35,
