@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createSurfaceTextures, type SurfaceTextures } from './textures';
 
 export type CarType = 'jdm' | 'hypercar' | 'muscle' | 'rally';
 
@@ -80,6 +81,7 @@ function loftHull(source: Station[], radial = 26, archCut = false): THREE.Buffer
   const M = stations.length;
   const K = radial;
   const positions: number[] = [];
+  const uvs: number[] = [];
   for (let i = 0; i < M; i++) {
     const st = stations[i];
     const n = st.n ?? 3.4;
@@ -95,6 +97,7 @@ function loftHull(source: Station[], radial = 26, archCut = false): THREE.Buffer
       const t = (y - st.yb) / (st.yt - st.yb);
       const wf = t < 0.55 ? low + (1 - low) * (t / 0.55) : 1;
       positions.push(x * wf, y, st.z);
+      uvs.push(k / K, i / (M - 1));
     }
   }
   const indices: number[] = [];
@@ -112,6 +115,7 @@ function loftHull(source: Station[], radial = 26, archCut = false): THREE.Buffer
     const st = stations[stationIndex];
     const base = stationIndex * K;
     positions.push(0, cyOf(st), st.z);
+    uvs.push(0.5, flip ? 0 : 1);
     const ci = M * K + (flip ? 1 : 0);
     for (let k = 0; k < K; k++) {
       const a = base + k;
@@ -149,6 +153,7 @@ function loftHull(source: Station[], radial = 26, archCut = false): THREE.Buffer
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(finalIndices);
   geo.computeVertexNormals();
   return geo;
@@ -251,18 +256,41 @@ interface SharedMats {
   brakeLight: THREE.MeshStandardMaterial;
 }
 
+let surfaceTextures: SurfaceTextures | null = null;
+function carTextures() {
+  if (!surfaceTextures) surfaceTextures = createSurfaceTextures();
+  const tiled = (tex: THREE.Texture, rx: number, ry: number) => {
+    const t = tex.clone();
+    t.repeat.set(rx, ry);
+    t.needsUpdate = true;
+    return t;
+  };
+  return { tiled, src: surfaceTextures };
+}
+
 function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats: SharedMats } {
+  const { tiled, src } = carTextures();
   const paint = new THREE.MeshPhysicalMaterial({
     color: paintColor,
     metalness: 0.62,
-    roughness: 0.24,
+    roughness: 0.36,
+    roughnessMap: tiled(src.panelRough, 5, 8),
+    normalMap: tiled(src.panelNormal, 5, 8),
+    normalScale: new THREE.Vector2(0.35, 0.35),
     clearcoat: 1,
     clearcoatRoughness: 0.035,
     envMapIntensity: 1.15,
     side: THREE.DoubleSide,
   });
   const mats: SharedMats = {
-    carbon: new THREE.MeshStandardMaterial({ color: 0x0c0e14, metalness: 0.55, roughness: 0.4 }),
+    carbon: new THREE.MeshStandardMaterial({
+      color: 0x0c0e14,
+      metalness: 0.55,
+      roughness: 0.62,
+      roughnessMap: tiled(src.panelRough, 8, 8),
+      normalMap: tiled(src.panelNormal, 8, 8),
+      normalScale: new THREE.Vector2(0.7, 0.7),
+    }),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0x04070d,
       metalness: 0.9,
@@ -272,7 +300,13 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
       transparent: true,
       opacity: 0.9,
     }),
-    chrome: new THREE.MeshStandardMaterial({ color: 0xcfd8e6, metalness: 1.0, roughness: 0.18 }),
+    chrome: new THREE.MeshStandardMaterial({
+      color: 0xcfd8e6,
+      metalness: 1.0,
+      roughness: 0.22,
+      normalMap: tiled(src.curbNormal, 4, 4),
+      normalScale: new THREE.Vector2(0.18, 0.18),
+    }),
     neon: new THREE.MeshStandardMaterial({ color: 0x0a1420, emissive: 0x4a8cff, emissiveIntensity: 1.3, roughness: 0.4 }),
     headLight: new THREE.MeshStandardMaterial({ color: 0x0a2024, emissive: 0xa8f0ff, emissiveIntensity: 3.6, roughness: 0.2 }),
     brakeLight: new THREE.MeshStandardMaterial({ color: 0x2a0208, emissive: 0xff1f3c, emissiveIntensity: 1.4, roughness: 0.3 }),

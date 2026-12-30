@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SurfaceRegistry, type SurfaceKind } from './surfaces';
+import { createSurfaceTextures } from '../graphics/textures';
 
 export const TRACK_HALF_WIDTH = 6.5;
 export const CHECKPOINT_COUNT = 12;
@@ -383,12 +384,15 @@ function buildRibbon(
   const n = track.samples.length;
   const count = toIndex - fromIndex + 1;
   const positions = new Float32Array(count * 2 * 3);
+  const uvs = new Float32Array(count * 2 * 2);
   const indices: number[] = [];
   const skipped: boolean[] = [];
   for (let k = 0; k < count; k++) {
     const sm = track.samples[(fromIndex + k) % n];
     const { a, b } = edge(sm);
     positions.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
+    const u = sm.s / 2;
+    uvs.set([u, 0, u, 1], k * 4);
     skipped.push(skip ? skip(sm) : false);
     if (k < count - 1 && !skipped[k] && !(skip && skip(track.samples[(fromIndex + k + 1) % n]))) {
       const i = k * 2;
@@ -397,6 +401,7 @@ function buildRibbon(
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -750,12 +755,24 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
   group.add(groundMesh);
 
   // --- Road by surface ------------------------------------------------------
+  const surfaceTex = createSurfaceTextures();
+  const tiled = (tex: THREE.Texture, rx: number, ry: number) => {
+    const t = tex.clone();
+    t.repeat.set(rx, ry);
+    t.needsUpdate = true;
+    return t;
+  };
   const roadMaps = makeAsphaltMaps(renderer);
   const concreteTex = makeConcreteTexture(renderer);
+  const roadNormal = tiled(surfaceTex.asphaltNormal, 2, 10);
+  roadNormal.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const concreteRoadNormal = tiled(surfaceTex.concreteNormal, 2, 6);
   const roadMaterials: Record<SurfaceKind, THREE.MeshStandardMaterial> = {
     asphalt: new THREE.MeshStandardMaterial({
       map: roadMaps.map,
       roughnessMap: roadMaps.roughnessMap,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughness: 0.78,
       metalness: 0.2,
       envMapIntensity: 0.55,
@@ -763,13 +780,27 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
     wet: new THREE.MeshStandardMaterial({
       map: roadMaps.map,
       roughnessMap: roadMaps.roughnessMap,
+      normalMap: roadNormal,
+      normalScale: new THREE.Vector2(0.32, 0.32),
       color: 0x9fb4d2,
       roughness: 0.36,
       metalness: 0.32,
       envMapIntensity: 1.25,
     }),
-    concrete: new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.72, metalness: 0.05 }),
-    gravel: new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.95 }),
+    concrete: new THREE.MeshStandardMaterial({
+      map: concreteTex,
+      normalMap: concreteRoadNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: tiled(surfaceTex.concreteRough, 2, 6),
+      roughness: 0.85,
+      metalness: 0.05,
+    }),
+    gravel: new THREE.MeshStandardMaterial({
+      color: 0x6b5a48,
+      normalMap: tiled(surfaceTex.asphaltNormal, 4, 8),
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.95,
+    }),
     grass: new THREE.MeshStandardMaterial({ color: 0x1f3a2a, roughness: 1 }),
   };
   for (const range of track.roadRanges) {
@@ -780,7 +811,13 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
 
   // --- Gravel shortcut ------------------------------------------------------
   const gravelTex = makeNoiseTexture(renderer, '#5e4d3b', 12000, [[90, 70], [130, 70], [50, 40]], 256);
-  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 0.95, metalness: 0.02 });
+  const gravelMat = new THREE.MeshStandardMaterial({
+    map: gravelTex,
+    normalMap: tiled(surfaceTex.asphaltNormal, 2, 4),
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.95,
+    metalness: 0.02,
+  });
   const shortcutMesh = new THREE.Mesh(buildShortcutRibbon(track), gravelMat);
   shortcutMesh.receiveShadow = true;
   group.add(shortcutMesh);
@@ -788,7 +825,10 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
   // --- Barriers (wall ribbon + neon cap), skipping shortcut gaps -----------
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0x6b6e74,
-    roughness: 0.86,
+    roughness: 1.0,
+    normalMap: tiled(surfaceTex.concreteNormal, 1, 1),
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: tiled(surfaceTex.concreteRough, 1, 1),
     metalness: 0.04,
     side: THREE.DoubleSide,
   });
@@ -796,6 +836,8 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
     color: 0x8c9096,
     roughness: 0.4,
     metalness: 0.8,
+    normalMap: tiled(surfaceTex.curbNormal, 1, 1),
+    normalScale: new THREE.Vector2(0.4, 0.4),
     side: THREE.DoubleSide,
   });
   for (const side of [-1, 1]) {

@@ -42,9 +42,13 @@ class Minimap {
   private offX: number;
   private offY: number;
   private size: number;
+  private dpr: number;
 
   constructor(canvas: HTMLCanvasElement, track: TrackData) {
-    this.size = canvas.width;
+    this.size = 360;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = this.size * this.dpr;
+    canvas.height = this.size * this.dpr;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Minimap 2D context unavailable');
     this.ctx = ctx;
@@ -105,6 +109,7 @@ class Minimap {
 
   draw(carX: number, carZ: number, fx: number, fz: number, cars: MinimapCar[] = []) {
     const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.drawImage(this.bg, 0, 0);
 

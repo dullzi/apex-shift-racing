@@ -36,7 +36,7 @@ import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standin
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
-const MAX_PIXEL_RATIO = 1.5;
+const MAX_PIXEL_RATIO = 2;
 const TOTAL_LAPS = 3;
 
 export type RaceMode = 'race' | 'timetrial';
@@ -172,7 +172,13 @@ export class Game {
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.cameraRig.camera);
-    this.composer = new EffectComposer(this.renderer);
+    // MSAA render target: EffectComposer's default target has no multisampling,
+    // which drops the context's antialias and leaves neon lines stair-stepped.
+    const msaaTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
     this.composer.addPass(this.bloom);
