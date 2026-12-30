@@ -273,7 +273,7 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
       opacity: 0.9,
     }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xcfd8e6, metalness: 1.0, roughness: 0.18 }),
-    neon: new THREE.MeshStandardMaterial({ color: 0x06202a, emissive: 0x3df2ff, emissiveIntensity: 2.4, roughness: 0.4 }),
+    neon: new THREE.MeshStandardMaterial({ color: 0x0a1420, emissive: 0x4a8cff, emissiveIntensity: 1.3, roughness: 0.4 }),
     headLight: new THREE.MeshStandardMaterial({ color: 0x0a2024, emissive: 0xa8f0ff, emissiveIntensity: 3.6, roughness: 0.2 }),
     brakeLight: new THREE.MeshStandardMaterial({ color: 0x2a0208, emissive: 0xff1f3c, emissiveIntensity: 1.4, roughness: 0.3 }),
   };

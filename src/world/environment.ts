@@ -16,11 +16,15 @@ function makeKerbTexture(): THREE.CanvasTexture {
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#d81e2c';
+  ctx.fillStyle = '#7d2526';
   ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = '#f3f4f6';
+  ctx.fillStyle = '#b3aea1';
   ctx.fillRect(0, 64, 64, 64);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = `rgba(${22 + Math.random() * 30},${20 + Math.random() * 24},${16 + Math.random() * 20},${0.14 + Math.random() * 0.34})`;
+    ctx.fillRect(Math.random() * 64, Math.random() * 128, 2 + Math.random() * 7, 2 + Math.random() * 5);
+  }
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
   ctx.fillRect(0, 62, 64, 4);
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
@@ -61,22 +65,24 @@ function makeWindowTexture(hue: number): THREE.CanvasTexture {
   ctx.fillStyle = `hsl(${hue}, 22%, 8%)`;
   ctx.fillRect(0, 0, 256, 512);
 
-  const cols = 8;
-  const rows = 16;
-  const padX = 8;
-  const padY = 10;
+  const cols = 14;
+  const rows = 32;
+  const padX = 5;
+  const padY = 4;
   const winW = 256 / cols - padX;
   const winH = 512 / rows - padY;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const lit = Math.random() > 0.42;
-      if (lit) {
-        const warm = Math.random() > 0.42;
+      const roll = Math.random();
+      if (roll > 0.88) {
+        const warm = Math.random() > 0.36;
         ctx.fillStyle = warm
-          ? `rgba(255, 206, 138, ${0.5 + Math.random() * 0.5})`
-          : `rgba(136, 206, 255, ${0.42 + Math.random() * 0.45})`;
+          ? `rgba(255, 204, 140, ${0.3 + Math.random() * 0.35})`
+          : `rgba(176, 206, 236, ${0.28 + Math.random() * 0.32})`;
+      } else if (roll > 0.855) {
+        ctx.fillStyle = `rgba(120, 140, 176, ${0.25 + Math.random() * 0.15})`;
       } else {
-        ctx.fillStyle = 'rgba(16, 22, 36, 0.95)';
+        ctx.fillStyle = `rgba(${14 + Math.random() * 8},${18 + Math.random() * 8},${28 + Math.random() * 10},0.96)`;
       }
       ctx.fillRect(c * (winW + padX) + padX / 2, r * (winH + padY) + padY / 2, winW, winH);
     }
@@ -330,7 +336,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
   const buckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
   const farBuckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
   const billboardParts: { x: number; y: number; z: number; yaw: number; color: number }[] = [];
-  const neonColors = [0x22d3ee, 0xec4899, 0x8b5cf6, 0xf59e0b, 0x3b82f6];
+  const neonColors = [0xb8773a, 0x8a6a7a, 0x5a6a8a, 0x9a7a3a, 0x4a6a9a];
 
   const clearOfTrack = (x: number, z: number, radius: number) => {
     for (let i = 0; i < track.samples.length; i += 6) {
@@ -400,7 +406,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
         map: tex,
         emissiveMap: tex,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.75,
+        emissiveIntensity: 0.4,
         color: 0x8e99ad,
       }),
   );
@@ -434,7 +440,7 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       bills.setMatrixAt(i, dummy.matrix);
-      bills.setColorAt(i, col.setHex(p.color).multiplyScalar(2.2));
+      bills.setColorAt(i, col.setHex(p.color).multiplyScalar(1.0));
     });
     bills.instanceMatrix.needsUpdate = true;
     if (bills.instanceColor) bills.instanceColor.needsUpdate = true;
