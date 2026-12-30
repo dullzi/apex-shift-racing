@@ -138,6 +138,9 @@ export class Game {
   private menu!: MenuFlow;
   screen: MenuScreen | 'race' = 'home';
   private menuTime = 0;
+  private showcaseBox = new THREE.Box3();
+  private showcaseVisual: CarVisual | null = null;
+  private showcaseBoxT = 2;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
@@ -591,6 +594,7 @@ export class Game {
     if (!cached) {
       this.hud.setCarLoading(true);
       this.garage.setLoading(id);
+      this.menu?.setCarLoading(true);
     }
     try {
       const visual = await getCarVisual(id);
@@ -602,14 +606,24 @@ export class Game {
         // GLB PBR materials need the sky environment to pick up reflections.
         this.scene.environment = this.envTexture;
         this.effects.reset();
+        this.showcaseVisual = null;
+        this.showcaseBoxT = 2;
       }
+      this.menu?.setCarFailed(false);
     } catch (err) {
       console.error(`Gagal memuat model mobil ${id}`, err);
-      if (seq === this.carLoadSeq) this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
+      if (seq === this.carLoadSeq) {
+        // Keep a drivable, visible fallback car on the showcase turntable.
+        if (!this.player.visual.group.parent) this.scene.add(this.player.visual.group);
+        this.player.visual.group.visible = true;
+        this.menu?.setCarFailed(true);
+        if (this.screen === 'race') this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
+      }
     } finally {
       if (seq === this.carLoadSeq) {
         this.hud.setCarLoading(false);
         this.garage.setLoading(null);
+        this.menu?.setCarLoading(false);
       }
     }
   }
@@ -768,19 +782,37 @@ ${parts[2]}   ${parts[3]}`;
     for (const r of this.racers) {
       if (r.isPlayer) {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
+        if (!r.visual.group.parent) this.scene.add(r.visual.group);
         r.visual.group.visible = true;
       } else {
         r.visual.group.visible = false;
       }
     }
-    const t = this.player.renderPos;
-    const a = this.menuTime * 0.28 + 0.9;
-    const radius = 5.8;
+    // Frame the showcase from the car's own bounding box so every model (GLB or
+    // procedural fallback) is always centred and fully in view.
     const cam = this.cameraRig.camera;
+    const center = new THREE.Vector3();
+    let radius = 5.8;
+    if (this.showcaseBoxT > 1 || this.showcaseVisual !== this.player.visual) {
+      this.showcaseVisual = this.player.visual;
+      this.showcaseBoxT = 0;
+      this.showcaseBox.setFromObject(this.player.visual.group);
+    } else {
+      this.showcaseBoxT += dt;
+    }
+    if (!this.showcaseBox.isEmpty()) {
+      this.showcaseBox.getCenter(center);
+      const size = this.showcaseBox.getSize(new THREE.Vector3());
+      radius = Math.max(4.4, Math.max(size.x, size.z, size.y * 1.2) * 1.05 + 1.1);
+    } else {
+      center.copy(this.player.renderPos);
+      center.y += 0.15;
+    }
+    const a = this.menuTime * 0.28 + 0.9;
     cam.up.set(0, 1, 0);
-    cam.position.set(t.x + Math.cos(a) * radius, t.y + 1.45, t.z + Math.sin(a) * radius);
-    cam.lookAt(t.x, t.y + 0.12, t.z);
-    cam.fov = 46;
+    cam.position.set(center.x + Math.cos(a) * radius, center.y + Math.max(0.9, radius * 0.26), center.z + Math.sin(a) * radius);
+    cam.lookAt(center.x, center.y, center.z);
+    cam.fov = 42;
     cam.updateProjectionMatrix();
     this.renderer.info.reset();
     this.composer.render();
