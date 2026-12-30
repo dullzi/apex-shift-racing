@@ -1,4 +1,5 @@
 import './style.css';
+import './menu.css';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Game } from './core/Game';
 
