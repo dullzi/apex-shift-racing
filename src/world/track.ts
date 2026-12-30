@@ -787,16 +787,15 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
 
   // --- Barriers (wall ribbon + neon cap), skipping shortcut gaps -----------
   const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3557,
-    roughness: 0.5,
-    metalness: 0.45,
+    color: 0x6b6e74,
+    roughness: 0.86,
+    metalness: 0.04,
     side: THREE.DoubleSide,
   });
-  const neonMat = new THREE.MeshStandardMaterial({
-    color: 0x0a2a33,
-    emissive: 0x3fe9ff,
-    emissiveIntensity: 1.5,
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0x8c9096,
     roughness: 0.4,
+    metalness: 0.8,
     side: THREE.DoubleSide,
   });
   for (const side of [-1, 1]) {
@@ -841,17 +840,17 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
           },
           skip,
         ),
-        neonMat,
+        capMat,
       ),
     );
   }
 
   // --- Wet zone markers: blue pylons + "BASAH" signs -------------------------
   const pylonMat = new THREE.MeshStandardMaterial({
-    color: 0x0a2440,
-    emissive: 0x3d8bff,
-    emissiveIntensity: 1.8,
-    roughness: 0.4,
+    color: 0x3a3222,
+    emissive: 0xffb454,
+    emissiveIntensity: 0.45,
+    roughness: 0.55,
   });
   for (const sMark of [track.wet.from, track.wet.to]) {
     const sm = sampleAtDistance(track, sMark);
@@ -867,7 +866,7 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
   for (const side of [-1, 1]) {
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.0, 1.15),
-      new THREE.MeshStandardMaterial({ map: wetSignTex, emissive: 0x2a6bd6, emissiveIntensity: 0.7, emissiveMap: wetSignTex, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ map: wetSignTex, emissive: 0xffc98a, emissiveIntensity: 0.35, emissiveMap: wetSignTex, side: THREE.DoubleSide }),
     );
     const off = barrierOffsetAt(track, track.wet.from) + 0.9;
     sign.position.set(
@@ -889,10 +888,10 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
     side: THREE.DoubleSide,
   });
   const tunnelGlowMat = new THREE.MeshStandardMaterial({
-    color: 0x0b2b34,
-    emissive: 0x5ef2ff,
-    emissiveIntensity: 1.8,
-    roughness: 0.4,
+    color: 0x4a463a,
+    emissive: 0xffd6a0,
+    emissiveIntensity: 0.75,
+    roughness: 0.5,
     side: THREE.DoubleSide,
   });
   for (const side of [-1, 1]) {
@@ -956,10 +955,10 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
 
   const gateMat = new THREE.MeshStandardMaterial({ color: 0x28304d, roughness: 0.5, metalness: 0.5 });
   const gateGlow = new THREE.MeshStandardMaterial({
-    color: 0x2a0620,
-    emissive: 0xff3bd4,
-    emissiveIntensity: 1.7,
-    roughness: 0.4,
+    color: 0x3a3324,
+    emissive: 0xffc074,
+    emissiveIntensity: 0.85,
+    roughness: 0.5,
   });
   const sideVec = new THREE.Vector3(-Math.cos(startYaw), 0, Math.sin(startYaw));
   for (const side of [-1, 1]) {
@@ -986,10 +985,9 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
   group.add(beamGlow);
 
   const gridPadMat = new THREE.MeshStandardMaterial({
-    color: 0x0a2a33,
-    emissive: 0x3fe9ff,
-    emissiveIntensity: 1.0,
-    roughness: 0.5,
+    color: 0xc9c9c2,
+    roughness: 0.75,
+    metalness: 0.05,
   });
   for (const slot of track.grid) {
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.22), gridPadMat);
