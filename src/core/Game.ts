@@ -36,6 +36,8 @@ import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
 import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
 import { GarageUI } from '../ui/garage';
+import { MenuFlow, saveBestLap, type LobbyState, type MenuScreen } from '../ui/menuFlow';
+import { vehicleConfigForCar } from '../game/carPerformance';
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
@@ -59,6 +61,36 @@ export const AI_LINEUP: AiSetup[] = [
 ];
 
 const PLAYER_SLOT = 3;
+
+function loadLobby(): LobbyState {
+  const fallback: LobbyState = {
+    carId: CAR_CONFIGS[0].id,
+    trackId: 'downtown',
+    mode: 'race',
+    difficulty: 'normal',
+    rubberBand: true,
+  };
+  try {
+    const raw = JSON.parse(localStorage.getItem('neonapex.lobby') || '{}');
+    return {
+      carId: CAR_CONFIGS.some((c) => c.id === raw.carId) ? raw.carId : fallback.carId,
+      trackId: MAP_ORDER.includes(raw.trackId) ? raw.trackId : fallback.trackId,
+      mode: raw.mode === 'timetrial' ? 'timetrial' : 'race',
+      difficulty: raw.difficulty === 'easy' || raw.difficulty === 'hard' ? raw.difficulty : 'normal',
+      rubberBand: raw.rubberBand !== false,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveLobby(state: LobbyState) {
+  try {
+    localStorage.setItem('neonapex.lobby', JSON.stringify(state));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 interface Racer {
   name: string;
@@ -90,8 +122,8 @@ export class Game {
   readonly track: TrackData;
   readonly checkpoints: CheckpointSystem;
   readonly surfaces: SurfaceRegistry;
-  readonly race: RaceState;
-  readonly vehicle: Vehicle;
+  race!: RaceState;
+  vehicle!: Vehicle;
   readonly racers: Racer[] = [];
   mode: RaceMode = 'race';
   difficulty: Difficulty = 'normal';
@@ -103,13 +135,16 @@ export class Game {
   private skyTexture: THREE.Texture | null = null;
   private mapId: MapId = 'downtown';
   private garage!: GarageUI;
+  private menu!: MenuFlow;
+  screen: MenuScreen | 'race' = 'home';
+  private menuTime = 0;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
   readonly hud: Hud;
   readonly audio: AudioEngine;
 
-  private readonly player: Racer;
+  private player!: Racer;
   private order: number[] = [0];
   private carType: CarType = 'hypercar';
   private readonly lights: SceneLights;
@@ -130,6 +165,12 @@ export class Game {
   private diagTime = 0;
 
   constructor(canvas: HTMLCanvasElement) {
+    const lobby = loadLobby();
+    this.carId = lobby.carId;
+    this.mapId = lobby.trackId as MapId;
+    this.mode = lobby.mode as RaceMode;
+    this.difficulty = lobby.difficulty as Difficulty;
+    this.rubberBand = lobby.rubberBand;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     // 2x on a 1080p display means a 4K buffer (measured 41 FPS on this GPU); 1.5x keeps 60.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
@@ -176,7 +217,7 @@ export class Game {
 
     const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
     this.race = playerRace;
-    this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace);
+    this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
     this.racers.push(this.player);
     this.vehicle = this.player.vehicle;
 
@@ -217,7 +258,7 @@ export class Game {
       onResume: () => this.setPaused(false),
       onRestart: () => this.restartRace(),
       onHome: () => this.goHome(),
-      onStart: () => this.startFromHome(),
+      onStart: () => this.startRaceFromMenu(),
       onMode: (mode) => this.setMode(mode),
       onDifficulty: (diff) => this.setDifficulty(diff),
       onRubberBand: (on) => this.setRubberBand(on),
@@ -234,15 +275,30 @@ export class Game {
     this.readAllTransforms(true);
     this.updateStandings();
 
+    this.menu = new MenuFlow(lobby, {
+      onStart: () => this.startRaceFromMenu(),
+      onCar: (id) => {
+        void this.setCarId(id);
+      },
+      onTrack: (id) => this.setMap(id),
+      onMode: (m) => this.setMode(m),
+      onDifficulty: (d) => this.setDifficulty(d),
+      onRubberBand: (on) => this.setRubberBand(on),
+      onUiClick: () => this.audio.uiClick(),
+    });
+    document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
+    this.enterMenu('home');
+    this.audio.setPaused(true);
+
     window.addEventListener('resize', () => this.onResize());
   }
 
-  private createRacer(name: string, color: number, isPlayer: boolean, slotIndex: number, race: RaceState): Racer {
+  private createRacer(name: string, color: number, isPlayer: boolean, slotIndex: number, race: RaceState, carId: string): Racer {
     const slot = this.track.grid[slotIndex];
     const vehicle = new Vehicle(
       this.world,
       { x: slot.pos.x, y: slot.pos.y, z: slot.pos.z, yaw: slot.yaw },
-      VEHICLE_CONFIG,
+      vehicleConfigForCar(carId, VEHICLE_CONFIG),
       (handle) => this.surfaces.get(handle),
     );
     const visual = createCarMesh(this.carType, isPlayer ? undefined : color);
@@ -271,12 +327,22 @@ export class Game {
     };
   }
 
+  /** AI rivals drive other cars from the roster (never the player's own model). */
+  private aiCarId(index: number): string {
+    const start = Math.max(0, CAR_CONFIGS.findIndex((c) => c.id === this.carId));
+    const n = CAR_CONFIGS.length;
+    let offset = 1 + index;
+    if (start + offset >= n) offset += 1;
+    return CAR_CONFIGS[(start + offset) % n].id;
+  }
+
   private spawnAiRacers() {
     if (this.racers.length > 1) return;
     for (let i = 0; i < AI_LINEUP.length; i++) {
       const setup = AI_LINEUP[i];
       const race = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
-      const racer = this.createRacer(setup.name, setup.color, false, i, race);
+      const carId = this.aiCarId(i);
+      const racer = this.createRacer(setup.name, setup.color, false, i, race, carId);
       racer.ai = new AiDriver(
         racer.vehicle,
         this.track,
@@ -285,6 +351,21 @@ export class Game {
         this.brakeDecel,
       );
       this.racers.push(racer);
+      void this.loadRacerGlb(racer, carId);
+    }
+  }
+
+  private async loadRacerGlb(racer: Racer, carId: string) {
+    try {
+      const visual = await getCarVisual(carId);
+      if (!this.racers.includes(racer)) return;
+      this.scene.remove(racer.visual.group);
+      disposeCarMesh(racer.visual);
+      racer.visual = visual;
+      this.scene.add(visual.group);
+      this.scene.environment = this.envTexture;
+    } catch (err) {
+      console.error(`Gagal memuat model rival ${carId}`, err);
     }
   }
 
@@ -328,13 +409,26 @@ export class Game {
     this.cameraRig.resize(window.innerWidth / window.innerHeight);
   }
 
+  private persistLobby() {
+    const state: LobbyState = {
+      carId: this.carId,
+      trackId: this.mapId,
+      mode: this.mode,
+      difficulty: this.difficulty,
+      rubberBand: this.rubberBand,
+    };
+    saveLobby(state);
+    this.menu?.setState(state);
+  }
+
   setMode(mode: RaceMode) {
     if (mode === this.mode) return;
     this.mode = mode;
     if (mode === 'race') this.spawnAiRacers();
     else this.removeAiRacers();
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
-    this.restartRace();
+    this.persistLobby();
+    if (this.screen === 'race') this.restartRace();
   }
 
   setDifficulty(difficulty: Difficulty) {
@@ -343,12 +437,14 @@ export class Game {
     for (const r of this.racers) r.ai?.setDifficulty(difficulty);
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
     this.hud.setResultsNote(`Kesulitan ${difficulty === 'easy' ? 'Mudah' : difficulty === 'normal' ? 'Normal' : 'Sulit'} · balapan dimulai ulang`);
-    this.restartRace();
+    this.persistLobby();
+    if (this.screen === 'race') this.restartRace();
   }
 
   setRubberBand(on: boolean) {
     this.rubberBand = on;
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.persistLobby();
   }
 
   private setPaused(paused: boolean) {
@@ -361,17 +457,38 @@ export class Game {
     this.accumulator = 0;
   }
 
-  private goHome() {
-    this.restartRace();
+  private enterMenu(screen: MenuScreen) {
+    this.screen = screen;
     this.home = true;
-    this.hud.setHome(true);
+    this.paused = false;
+    this.menuTime = 0;
     this.hud.setPaused(false);
+    document.getElementById('hud')?.classList.add('menu-open');
+    this.menu.setState({
+      carId: this.carId,
+      trackId: this.mapId,
+      mode: this.mode,
+      difficulty: this.difficulty,
+      rubberBand: this.rubberBand,
+    });
+    this.menu.show(screen);
+    this.menu.setHidden(false);
+    this.audio.setPaused(true);
+    for (const r of this.racers) r.visual.group.visible = r.isPlayer;
   }
 
-  private startFromHome() {
-    if (!this.home) return;
+  private goHome() {
+    this.enterMenu('home');
+  }
+
+  private startRaceFromMenu() {
+    if (this.screen === 'race') return;
+    this.screen = 'race';
     this.home = false;
-    this.hud.setHome(false);
+    this.menu.setHidden(true);
+    document.getElementById('hud')?.classList.remove('menu-open');
+    this.audio.setPaused(false);
+    for (const r of this.racers) r.visual.group.visible = true;
     this.restartRace();
     this.lastTime = performance.now();
   }
@@ -416,6 +533,13 @@ export class Game {
   }
 
   private handleHotkeys() {
+    if (this.screen !== 'race') {
+      if (this.input.wasPressed('KeyM')) {
+        this.audio.toggleMute();
+        this.hud.setMuted(this.audio.muted);
+      }
+      return;
+    }
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     if (this.home) return;
     if (this.input.wasPressed('KeyC')) {
@@ -457,6 +581,20 @@ export class Game {
     }
   }
 
+  /** Rebuild the player's physics body so the chosen car's stats take effect. */
+  private recreatePlayerVehicle(carId: string) {
+    const slot = this.track.grid[PLAYER_SLOT];
+    this.world.removeRigidBody(this.player.vehicle.body);
+    this.player.vehicle = new Vehicle(
+      this.world,
+      { x: slot.pos.x, y: slot.pos.y, z: slot.pos.z, yaw: slot.yaw },
+      vehicleConfigForCar(carId, VEHICLE_CONFIG),
+      (handle) => this.surfaces.get(handle),
+    );
+    this.vehicle = this.player.vehicle;
+    this.afterTeleport();
+  }
+
   private carHudLabel(id: string): string {
     const config = (CAR_CONFIG_BY_ID as Record<string, { name: string; class: string }>)[id];
     return config ? `${config.name} · Class ${config.class}` : id;
@@ -481,6 +619,8 @@ export class Game {
     this.garage.setCurrent(id);
     this.hud.setCarType(id);
     this.hud.setCarName(this.carHudLabel(id));
+    this.recreatePlayerVehicle(id);
+    this.persistLobby();
     const seq = ++this.carLoadSeq;
     const cached = isCarCached(id);
     if (!cached) {
@@ -520,7 +660,8 @@ export class Game {
     this.city = createCityEnvironment(this.track, this.renderer, theme);
     this.scene.add(this.city.group);
     this.hud.setMap(theme.id);
-    this.hud.flashNotice(`Peta: ${theme.label}`);
+    this.persistLobby();
+    if (this.screen === 'race') this.hud.flashNotice(`Peta: ${theme.label}`);
   }
 
   private applyMapAtmosphere(theme: MapTheme) {
@@ -621,6 +762,7 @@ ${parts[2]}   ${parts[3]}`;
             if (r.race.finished) this.audio.finish();
             else if (crossed === 0) this.audio.lapComplete();
             else this.audio.checkpoint();
+            if (crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
           }
         }
       }
@@ -652,6 +794,37 @@ ${parts[2]}   ${parts[3]}`;
       this.outOfBoundsTime = 0;
       this.resetToCheckpoint();
       this.hud.flashNotice('Kembali ke lintasan');
+    }
+  }
+
+  /** Menu background: show the selected car on a slow turntable camera. */
+  private frameMenu(dt: number) {
+    this.menuTime += dt;
+    for (const r of this.racers) {
+      if (r.isPlayer) {
+        updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
+        r.visual.group.visible = true;
+      } else {
+        r.visual.group.visible = false;
+      }
+    }
+    const t = this.player.renderPos;
+    const a = this.menuTime * 0.28 + 0.9;
+    const radius = 5.8;
+    const cam = this.cameraRig.camera;
+    cam.up.set(0, 1, 0);
+    cam.position.set(t.x + Math.cos(a) * radius, t.y + 1.45, t.z + Math.sin(a) * radius);
+    cam.lookAt(t.x, t.y + 0.12, t.z);
+    cam.fov = 46;
+    cam.updateProjectionMatrix();
+    this.renderer.info.reset();
+    this.composer.render();
+    this.fpsFrames++;
+    this.fpsTime += dt;
+    if (this.fpsTime >= 0.5) {
+      this.hud.setFps(this.fpsFrames / this.fpsTime);
+      this.fpsFrames = 0;
+      this.fpsTime = 0;
     }
   }
 
@@ -687,6 +860,12 @@ ${parts[2]}   ${parts[3]}`;
     this.lastTime = nowMs;
 
     this.handleHotkeys();
+
+    if (this.screen !== 'race') {
+      this.frameMenu(dt);
+      this.input.endFrame();
+      return;
+    }
 
     if (!this.paused && !this.home) {
       this.accumulator += dt;
