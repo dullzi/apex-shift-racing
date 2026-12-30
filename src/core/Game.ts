@@ -109,6 +109,7 @@ export class Game {
   private readonly stepTo = new THREE.Vector3();
 
   private paused = false;
+  home = false;
   private accumulator = 0;
   private lastTime = 0;
   private outOfBoundsTime = 0;
@@ -186,6 +187,17 @@ export class Game {
       (on) => this.setRubberBand(on),
     );
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.hud.setCarType(this.carType);
+    this.hud.setPauseHandlers({
+      onResume: () => this.setPaused(false),
+      onRestart: () => this.restartRace(),
+      onHome: () => this.goHome(),
+      onStart: () => this.startFromHome(),
+      onMode: (mode) => this.setMode(mode),
+      onDifficulty: (diff) => this.setDifficulty(diff),
+      onRubberBand: (on) => this.setRubberBand(on),
+      onCar: (type) => this.setCarType(type),
+    });
 
     this.spawnAiRacers();
     this.readAllTransforms(true);
@@ -316,6 +328,21 @@ export class Game {
     this.accumulator = 0;
   }
 
+  private goHome() {
+    this.restartRace();
+    this.home = true;
+    this.hud.setHome(true);
+    this.hud.setPaused(false);
+  }
+
+  private startFromHome() {
+    if (!this.home) return;
+    this.home = false;
+    this.hud.setHome(false);
+    this.restartRace();
+    this.lastTime = performance.now();
+  }
+
   private restartRace() {
     this.hud.hideResults();
     for (let i = 0; i < this.racers.length; i++) {
@@ -355,6 +382,8 @@ export class Game {
   }
 
   private handleHotkeys() {
+    if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
+    if (this.home) return;
     if (this.input.wasPressed('KeyC')) {
       this.cameraRig.cycle();
       this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
@@ -364,7 +393,6 @@ export class Game {
       else this.resetToCheckpoint();
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
-    if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     for (let i = 0; i < CAR_TYPE_ORDER.length; i++) {
       if (this.input.wasPressed(`Digit${i + 1}`)) this.setCarType(CAR_TYPE_ORDER[i]);
     }
@@ -382,6 +410,7 @@ export class Game {
     }
     this.effects.reset();
     this.hud.setCarName(carLabel(type));
+    this.hud.setCarType(type);
   }
 
   private surfaceSummary(): string {
@@ -524,7 +553,7 @@ ${parts[2]}   ${parts[3]}`;
 
     this.handleHotkeys();
 
-    if (!this.paused) {
+    if (!this.paused && !this.home) {
       this.accumulator += dt;
       for (const r of this.racers) {
         r.prevPos.copy(r.curPos);
@@ -542,7 +571,8 @@ ${parts[2]}   ${parts[3]}`;
       for (const r of this.racers) this.readRacerTransform(r);
     }
 
-    const alpha = this.paused ? 1 : Math.min(1, this.accumulator / FIXED_DT);
+    const frozen = this.paused || this.home;
+    const alpha = frozen ? 1 : Math.min(1, this.accumulator / FIXED_DT);
     for (const r of this.racers) {
       r.renderPos.lerpVectors(r.prevPos, r.curPos, alpha);
       r.renderQuat.slerpQuaternions(r.prevQuat, r.curQuat, alpha);
