@@ -145,24 +145,34 @@ zona basah dan melewati beton bercakupan 0,95), tanpa sentuhan pembatas.
 Fisika (`src/vehicle/*`), checkpoint, dan aturan lap tidak berubah; semua perubahan ada di lapisan
 tampilan (`src/graphics/*`, `src/world/environment.ts`, `src/ui/hud.ts`).
 
-### A. 4 tipe mobil (`src/graphics/carModels.ts`)
+### A. 4 tipe mobil (`src/graphics/glbCars.ts` + `carModels.ts`)
 
-| Tombol | Tipe | Catatan |
+Mobil memakai model 3D yang diunduh di folder `assets/` (disajikan dari root situs lewat
+`publicDir: 'assets'` di `vite.config.ts`):
+
+| Tombol | Tipe | File GLB |
 |---|---|---|
-| 1 | JDM Drift Coupe | body lebar, sayap GT tinggi, 4 lampu bulat, knalpot kanon kanan |
-| 2 | Modern Hypercar | wedge sangat rendah, intake samping, kanopi tetes air, 2 knalpot tengah |
-| 3 | Classic Muscle | panjang, haunch lebar, scoop kap mesin, knalpot ganda |
-| 4 | Rally Hatch | hatchback tinggi, roof scoop, light pod 4 lampu, sayap atap |
+| 1 | AMG C 63 DTM | `2017_mercedes-benz_c_63_amg_dtm.glb` |
+| 2 | AMG GT Black Series | `2021_mercedes-benz_amg_gt_black_series.glb` |
+| 3 | AMG GT3 | `2020_mercedes-benz_amg_gt3.glb` |
+| 4 | Silver Lightning | `2011_mercedes-benz_silver_lightning_concept.glb` |
 
-- Semua memakai tangga roda fisika yang sama (radius 0,36 m; x ±0,84; z ±1,32), jadi tidak ada
-  yang mengubah fisika. Berganti mobil hanya menukar mesh (`Game.setCarType`), seketika itu juga.
-- Bodi di-loft dari stasiun penampang superellipse; kanopi kaca ter-loft; wheel arch, skirt neon,
-  splitter, diffuser, sayap, spion, knalpot. Material cat `MeshPhysicalMaterial` clearcoat.
-- Roda: ban lathe + velg jari-jari (digabung 1 mesh) + cakram + kaliper; posisi tiap roda dihitung
-  dari raycast suspensi ke ruang lokal mobil — roda tidak menembus bodi dan selalu menempel.
-- Lampu: LED depan + `SpotLight` menerangi jalan, bar lampu rem yang menyala saat mengerem /
-  deselerasi > 4 m/s², underglow neon.
-- Catatan jujur: model `.glb` CC0 tidak diunduh — geometri prosedural halus.
+- `glbCars.ts` memuat GLB lewat `GLTFLoader`, mencari node roda (nama mengandung wheel/tyre/rim),
+  mengelompokkannya ke 4 sudut, lalu menormalkan model ke rig fisika: wheelbase 2,64 m (z ±1,32),
+  track 1,68 m (x ±0,84), ban menyentuh tanah di y = 0, +Z depan. Tiap roda dipindah ke pivot
+  sendiri (`pivot.attach`) supaya ikut berputar & berbelok dari controller fisika.
+- Interior (nama `interior`/`_int_`) disembunyikan karena kamera kokpit memakai overlay sendiri;
+  material `transmission` diganti transparansi biasa (menghindari pass render tambahan); mesh bodi
+  digabung per material jadi satu mesh (draw call turun dari 579 ke ~244, 2,85 jt → 1,54 jt triangle).
+- GLB dimuat async: selama menunggu (atau kalau gagal) yang tampil adalah model prosedural di
+  `carModels.ts` (fallback), jadi game tetap jalan walau file belum selesai diunduh.
+- Untuk siluet/roda darurat model prosedural tetap punya rumah roda sungguhan (hull dipotong
+  lingkaran di 4 titik roda + liner gelap) dan kompresi suspensi visual dibatasi 5 cm.
+- Aset lain di `assets/` (`2026_mercedes_w17.glb`, `mercedes-benz_slk_55_amg_2012.glb`,
+  `old_rusty_car.glb`, `stylized_car.glb`) belum dipakai: W17 tanpa nama roda, SLK rig-nya rumit,
+  `old_rusty_car` tanpa roda, `stylized_car` rodanya cuma 2 bidang.
+- Lampu: `SpotLight` depan + underglow neon tetap dari rig prosedural; lampu rem memakai material
+  prosedural (nyala saat mengerem / deselerasi > 4,5 m/s², padam di bawah 2,5 m/s²).
 
 ### B. Lingkungan kota malam (`src/world/environment.ts`)
 

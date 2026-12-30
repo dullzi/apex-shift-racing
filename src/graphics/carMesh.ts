@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../vehicle/Vehicle';
 import { buildCarModel, BODY_ORIGIN_HEIGHT, CAR_MODELS, type CarType } from './carModels';
+import { cloneGlbCar, GLB_CARS, loadGlbCar } from './glbCars';
 
 export interface CarVisual {
   type: CarType;
@@ -12,6 +13,7 @@ export interface CarVisual {
   underglow: THREE.PointLight;
   /** Exhaust tip positions in car-local (physics body) coordinates. */
   exhausts: THREE.Vector3[];
+  disposed?: boolean;
 }
 
 export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
@@ -32,7 +34,7 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
   underglow.position.set(0, -0.3, 0);
   group.add(underglow);
 
-  return {
+  const visual: CarVisual = {
     type,
     group,
     wheels: model.wheels,
@@ -42,6 +44,32 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
     underglow,
     exhausts: model.exhausts,
   };
+
+  // Swap the procedural placeholder for the downloaded GLB as soon as it arrives.
+  if (GLB_CARS[type]) {
+    loadGlbCar(type)
+      .then((glb) => {
+        if (visual.disposed) return;
+        visual.wheels = applyGlbModel(visual, glb);
+      })
+      .catch((err) => console.warn('[carMesh] GLB gagal dimuat, tetap pakai model prosedural:', err));
+  }
+
+  return visual;
+}
+
+/** Replaces the placeholder body + wheels with the normalised GLB (shared geometry). */
+export function applyGlbModel(visual: CarVisual, glb: ReturnType<typeof cloneGlbCar>): THREE.Group[] {
+  for (const child of [...visual.group.children]) {
+    if (child === visual.headlight || child === visual.headlight.target || child === visual.underglow) continue;
+    visual.group.remove(child);
+  }
+  const car = cloneGlbCar(glb);
+  car.body.position.y = -BODY_ORIGIN_HEIGHT;
+  visual.group.add(car.body);
+  for (const w of car.wheels) visual.group.add(w);
+  visual.wheels = car.wheels;
+  return car.wheels;
 }
 
 /** Physics wheel anchors (car-local): x ±0.84, z ±1.32, rest centre 0.36 m above the ground. */
@@ -100,9 +128,11 @@ export function updateCarVisual(
 }
 
 export function disposeCarMesh(visual: CarVisual) {
+  visual.disposed = true;
   visual.group.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) {
+    // GLB geometry/materials are shared between clones - never dispose them here.
+    if (mesh.isMesh && !mesh.userData.sharedGlb) {
       mesh.geometry.dispose();
       const mat = mesh.material as THREE.Material | THREE.Material[];
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());

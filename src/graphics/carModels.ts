@@ -10,10 +10,10 @@ export interface CarModelDef {
 }
 
 export const CAR_MODELS: Record<CarType, CarModelDef> = {
-  jdm: { type: 'jdm', label: 'JDM Drift Coupe', defaultPaint: 0x1aa7e8 },
-  hypercar: { type: 'hypercar', label: 'Modern Hypercar', defaultPaint: 0xe23b3b },
-  muscle: { type: 'muscle', label: 'Classic Muscle', defaultPaint: 0xf2a11c },
-  rally: { type: 'rally', label: 'Rally Hatch', defaultPaint: 0x2f62e0 },
+  jdm: { type: 'jdm', label: 'AMG C 63 DTM', defaultPaint: 0x1aa7e8 },
+  hypercar: { type: 'hypercar', label: 'AMG GT Black Series', defaultPaint: 0xe23b3b },
+  muscle: { type: 'muscle', label: 'AMG GT3', defaultPaint: 0xf2a11c },
+  rally: { type: 'rally', label: 'Silver Lightning', defaultPaint: 0x2f62e0 },
 };
 
 export const CAR_TYPE_ORDER: CarType[] = ['jdm', 'hypercar', 'muscle', 'rally'];
