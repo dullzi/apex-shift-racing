@@ -29,6 +29,7 @@ import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
 import { Input } from './input';
 import { Hud, type RaceView } from '../ui/hud';
+import { AudioEngine } from '../audio/audio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
 import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
@@ -97,6 +98,7 @@ export class Game {
   readonly cameraRig: CameraRig;
   readonly input = new Input();
   readonly hud: Hud;
+  readonly audio: AudioEngine;
 
   private readonly player: Racer;
   private order: number[] = [0];
@@ -109,6 +111,7 @@ export class Game {
   private readonly stepTo = new THREE.Vector3();
 
   private paused = false;
+  home = false;
   private accumulator = 0;
   private lastTime = 0;
   private outOfBoundsTime = 0;
@@ -176,6 +179,7 @@ export class Game {
     this.composer.addPass(new OutputPass());
 
     this.hud = new Hud(this.track);
+    this.audio = new AudioEngine();
     this.hud.setGpu(gpuName);
     this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
     this.hud.setCarName(carLabel(this.carType));
@@ -186,6 +190,17 @@ export class Game {
       (on) => this.setRubberBand(on),
     );
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.hud.setCarType(this.carType);
+    this.hud.setPauseHandlers({
+      onResume: () => this.setPaused(false),
+      onRestart: () => this.restartRace(),
+      onHome: () => this.goHome(),
+      onStart: () => this.startFromHome(),
+      onMode: (mode) => this.setMode(mode),
+      onDifficulty: (diff) => this.setDifficulty(diff),
+      onRubberBand: (on) => this.setRubberBand(on),
+      onCar: (type) => this.setCarType(type),
+    });
 
     this.spawnAiRacers();
     this.readAllTransforms(true);
@@ -312,12 +327,30 @@ export class Game {
     if (this.paused === paused) return;
     this.paused = paused;
     this.hud.setPaused(paused);
+    this.audio.setPaused(paused);
+    this.audio.uiClick();
     if (!paused) this.lastTime = performance.now();
     this.accumulator = 0;
   }
 
+  private goHome() {
+    this.restartRace();
+    this.home = true;
+    this.hud.setHome(true);
+    this.hud.setPaused(false);
+  }
+
+  private startFromHome() {
+    if (!this.home) return;
+    this.home = false;
+    this.hud.setHome(false);
+    this.restartRace();
+    this.lastTime = performance.now();
+  }
+
   private restartRace() {
     this.hud.hideResults();
+    this.audio.resetEvents();
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
       r.race.reset();
@@ -355,16 +388,23 @@ export class Game {
   }
 
   private handleHotkeys() {
+    if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
+    if (this.home) return;
     if (this.input.wasPressed('KeyC')) {
       this.cameraRig.cycle();
       this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
+      this.audio.uiClick();
+    }
+    if (this.input.wasPressed('KeyM')) {
+      this.audio.toggleMute();
+      this.hud.setMuted(this.audio.muted);
     }
     if (this.input.wasPressed('KeyR')) {
       if (this.race.finished) this.restartRace();
       else this.resetToCheckpoint();
+      this.audio.uiClick();
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
-    if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     for (let i = 0; i < CAR_TYPE_ORDER.length; i++) {
       if (this.input.wasPressed(`Digit${i + 1}`)) this.setCarType(CAR_TYPE_ORDER[i]);
     }
@@ -374,6 +414,7 @@ export class Game {
   setCarType(type: CarType) {
     if (type === this.carType) return;
     this.carType = type;
+    this.audio.uiClick();
     for (const r of this.racers) {
       this.scene.remove(r.visual.group);
       disposeCarMesh(r.visual);
@@ -382,6 +423,7 @@ export class Game {
     }
     this.effects.reset();
     this.hud.setCarName(carLabel(type));
+    this.hud.setCarType(type);
   }
 
   private surfaceSummary(): string {
@@ -457,7 +499,12 @@ ${parts[2]}   ${parts[3]}`;
         if (crossed >= 0) {
           const cp = this.track.checkpoints[crossed];
           const vel = r.vehicle.body.linvel();
-          r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
+          const accepted = r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
+          if (accepted && r.isPlayer) {
+            if (r.race.finished) this.audio.finish();
+            else if (crossed === 0) this.audio.lapComplete();
+            else this.audio.checkpoint();
+          }
         }
       }
       const p2 = progressAt(this.track, after.x, after.z, r.hintIndex);
@@ -524,7 +571,7 @@ ${parts[2]}   ${parts[3]}`;
 
     this.handleHotkeys();
 
-    if (!this.paused) {
+    if (!this.paused && !this.home) {
       this.accumulator += dt;
       for (const r of this.racers) {
         r.prevPos.copy(r.curPos);
@@ -542,7 +589,8 @@ ${parts[2]}   ${parts[3]}`;
       for (const r of this.racers) this.readRacerTransform(r);
     }
 
-    const alpha = this.paused ? 1 : Math.min(1, this.accumulator / FIXED_DT);
+    const frozen = this.paused || this.home;
+    const alpha = frozen ? 1 : Math.min(1, this.accumulator / FIXED_DT);
     for (const r of this.racers) {
       r.renderPos.lerpVectors(r.prevPos, r.curPos, alpha);
       r.renderQuat.slerpQuaternions(r.prevQuat, r.curQuat, alpha);
@@ -575,6 +623,20 @@ ${parts[2]}   ${parts[3]}`;
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
     this.cameraRig.update(dt, this.vehicle);
     this.hud.update(this.vehicle.telemetry);
+    const playerInput = this.input.vehicleInput();
+    const impact = !this.paused && this.race.phase === 'racing' && !this.player.braking && speedNow > 4 && decel > 10
+      ? Math.min(1, (decel - 10) / 30)
+      : 0;
+    this.audio.update({
+      telemetry: this.vehicle.telemetry,
+      throttle: playerInput.throttle,
+      handbrake: playerInput.handbrake,
+      paused: this.paused,
+      countdown: this.race.countdown,
+      countdownSeconds: this.race.countdownSeconds,
+      phase: this.race.phase,
+      impact,
+    });
     this.hud.updateRace(
       this.race,
       this.player.renderPos.x,

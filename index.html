@@ -24,6 +24,7 @@
         </div>
         <div class="meta-badges">
           <span class="chip" id="hud-fps">-- FPS</span>
+          <span class="chip sound" id="hud-sound">Suara · On</span>
         </div>
         <div class="diag hidden" id="hud-diag">
           <div class="diag-grid">
@@ -74,9 +75,10 @@
           <div class="help-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
           <div class="help-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera</span></div>
           <div class="help-row"><span class="keys"><kbd>1</kbd>–<kbd>4</kbd></span><span>Ganti mobil</span></div>
+          <div class="help-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
           <div class="help-row"><span class="keys"><kbd>R</kbd><kbd>Esc</kbd></span><span>Reset · pause</span></div>
         </div>
-        <div class="help-mini"><kbd>C</kbd> Ganti kamera · <kbd>Esc</kbd> Pause</div>
+        <div class="help-mini"><kbd>C</kbd> Kamera · <kbd>M</kbd> Suara · <kbd>Esc</kbd> Pause</div>
       </div>
 
       <div class="minimap-wrap">
@@ -112,9 +114,50 @@
       </div>
 
       <div id="pause" class="overlay hidden">
-        <div class="panel">
+        <div class="panel pause-panel">
           <h1>JEDA</h1>
-          <p>Tekan <kbd>Esc</kbd> untuk lanjut · <kbd>R</kbd> untuk reset ke checkpoint terakhir</p>
+          <div class="pause-options">
+            <div class="mode-row">
+              <span class="mode-label">MODE</span>
+              <div class="seg-group" id="pause-mode-group">
+                <button type="button" class="seg on" data-mode="race">Balapan</button>
+                <button type="button" class="seg" data-mode="timetrial">Time Trial</button>
+              </div>
+            </div>
+            <div class="mode-row">
+              <span class="mode-label">KESULITAN</span>
+              <div class="seg-group" id="pause-diff-group">
+                <button type="button" class="seg" data-diff="easy">Mudah</button>
+                <button type="button" class="seg on" data-diff="normal">Normal</button>
+                <button type="button" class="seg" data-diff="hard">Sulit</button>
+              </div>
+            </div>
+            <div class="mode-row">
+              <span class="mode-label">MOBIL</span>
+              <div class="seg-group" id="pause-car-group">
+                <button type="button" class="seg" data-car="jdm" title="JDM Drift Coupe">1</button>
+                <button type="button" class="seg on" data-car="hypercar" title="Modern Hypercar">2</button>
+                <button type="button" class="seg" data-car="muscle" title="Classic Muscle">3</button>
+                <button type="button" class="seg" data-car="rally" title="Rally Hatch">4</button>
+              </div>
+            </div>
+            <label class="rb-row"><input type="checkbox" id="pause-rb-toggle" checked /> Rubber band (maks ±5%)</label>
+          </div>
+          <div class="pause-actions">
+            <button id="pause-resume" class="btn primary" type="button">Lanjutkan</button>
+            <button id="pause-restart" class="btn" type="button">Ulangi Balapan</button>
+            <button id="pause-home" class="btn" type="button">Menu Utama</button>
+          </div>
+          <p class="pause-hint">Tekan <kbd>Esc</kbd> untuk lanjut · ganti mode/kesulitan memulai ulang balapan</p>
+        </div>
+      </div>
+
+      <div id="home" class="overlay hidden">
+        <div class="panel home-panel">
+          <h1>NEON APEX</h1>
+          <p>Balap arcade malam · 3 lap · 4 mobil</p>
+          <button id="home-start" class="btn primary" type="button">Mulai</button>
+          <p class="pause-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / panah untuk mengemudi · <kbd>Esc</kbd> untuk jeda</p>
         </div>
       </div>
 

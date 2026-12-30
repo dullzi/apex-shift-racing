@@ -2,6 +2,7 @@ import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
 import type { Difficulty } from '../ai/AiDriver';
+import type { CarType } from '../graphics/carModels';
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -149,6 +150,7 @@ export class Hud {
   private nitro = el('hud-nitro');
   private nitroTag = document.querySelector('.nitro-tag') as HTMLElement;
   private hudRoot = el('hud');
+  private soundChip = el('hud-sound');
   private camera = el('hud-camera');
   private carName = el('hud-car');
   private fps = el('hud-fps');
@@ -183,6 +185,11 @@ export class Hud {
   private modeGroup = el('mode-group');
   private diffGroup = el('diff-group');
   private rbToggle = el('rb-toggle') as HTMLInputElement;
+  private pauseModeGroup = el('pause-mode-group');
+  private pauseDiffGroup = el('pause-diff-group');
+  private pauseCarGroup = el('pause-car-group');
+  private pauseRbToggle = el('pause-rb-toggle') as HTMLInputElement;
+  private home = el('home');
   private minimap: Minimap;
 
   private lastSpeed = -1;
@@ -216,12 +223,60 @@ export class Hud {
     for (const btn of Array.from(this.modeGroup.querySelectorAll<HTMLButtonElement>('button[data-mode]'))) {
       btn.classList.toggle('on', btn.dataset.mode === mode);
     }
+    for (const btn of Array.from(this.pauseModeGroup.querySelectorAll<HTMLButtonElement>('button[data-mode]'))) {
+      btn.classList.toggle('on', btn.dataset.mode === mode);
+    }
     for (const btn of Array.from(this.diffGroup.querySelectorAll<HTMLButtonElement>('button[data-diff]'))) {
       btn.classList.toggle('on', btn.dataset.diff === difficulty);
     }
+    for (const btn of Array.from(this.pauseDiffGroup.querySelectorAll<HTMLButtonElement>('button[data-diff]'))) {
+      btn.classList.toggle('on', btn.dataset.diff === difficulty);
+    }
     this.rbToggle.checked = rubberBand;
+    this.pauseRbToggle.checked = rubberBand;
     this.diffGroup.classList.toggle('disabled', mode === 'timetrial');
+    this.pauseDiffGroup.classList.toggle('disabled', mode === 'timetrial');
     this.posCell.classList.toggle('hidden', mode === 'timetrial');
+  }
+
+  setCarType(type: CarType) {
+    for (const btn of Array.from(this.pauseCarGroup.querySelectorAll<HTMLButtonElement>('button[data-car]'))) {
+      btn.classList.toggle('on', btn.dataset.car === type);
+    }
+  }
+
+  setPauseHandlers(handlers: {
+    onResume: () => void;
+    onRestart: () => void;
+    onHome: () => void;
+    onStart: () => void;
+    onMode: (mode: 'race' | 'timetrial') => void;
+    onDifficulty: (diff: Difficulty) => void;
+    onRubberBand: (on: boolean) => void;
+    onCar: (type: CarType) => void;
+  }) {
+    el('pause-resume').addEventListener('click', handlers.onResume);
+    el('pause-restart').addEventListener('click', handlers.onRestart);
+    el('pause-home').addEventListener('click', handlers.onHome);
+    el('home-start').addEventListener('click', handlers.onStart);
+    this.pauseModeGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-mode]') as HTMLButtonElement | null;
+      if (btn) handlers.onMode(btn.dataset.mode as 'race' | 'timetrial');
+    });
+    this.pauseDiffGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-diff]') as HTMLButtonElement | null;
+      if (btn) handlers.onDifficulty(btn.dataset.diff as Difficulty);
+    });
+    this.pauseCarGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-car]') as HTMLButtonElement | null;
+      if (btn) handlers.onCar(btn.dataset.car as CarType);
+    });
+    this.pauseRbToggle.addEventListener('change', () => handlers.onRubberBand(this.pauseRbToggle.checked));
+  }
+
+  setHome(show: boolean) {
+    this.home.classList.toggle('hidden', !show);
+    if (show) this.pause.classList.add('hidden');
   }
 
   setResultsNote(text: string) {
@@ -368,7 +423,13 @@ export class Hud {
   }
 
   setPaused(paused: boolean) {
-    this.pause.classList.toggle('hidden', !paused);
+    const show = paused && this.home.classList.contains('hidden');
+    this.pause.classList.toggle('hidden', !show);
+  }
+
+  setMuted(muted: boolean) {
+    this.soundChip.textContent = muted ? 'Suara · Bisu' : 'Suara · On';
+    this.soundChip.classList.toggle('muted', muted);
   }
 
   setGpu(name: string) {

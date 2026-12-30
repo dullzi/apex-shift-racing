@@ -125,6 +125,16 @@ body {
   backdrop-filter: blur(6px);
 }
 
+.chip.sound {
+  color: var(--cyan);
+  border-color: rgba(61, 242, 255, 0.35);
+}
+
+.chip.sound.muted {
+  color: var(--amber);
+  border-color: rgba(255, 195, 74, 0.45);
+}
+
 /* --- diagnostics overlay (F3, hidden by default) --- */
 .diag {
   padding: 9px 12px 8px;
@@ -1001,4 +1011,81 @@ kbd {
 
 .results-panel {
   max-width: min(640px, 92vw);
+}
+
+/* --- pause menu + home screen --- */
+.pause-panel {
+  width: min(420px, 92vw);
+  padding: 28px 34px 24px;
+}
+
+.pause-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0 20px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(4, 7, 16, 0.55);
+  border: 1px solid rgba(120, 220, 255, 0.14);
+  text-align: left;
+}
+
+.pause-options .seg-group {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pause-options .seg {
+  min-width: 34px;
+  padding: 5px 9px;
+}
+
+.pause-options .rb-row {
+  margin-top: 2px;
+}
+
+.pause-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.pause-actions .btn {
+  margin-top: 0;
+  padding: 10px 18px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+.pause-actions .btn.primary {
+  box-shadow: 0 0 22px rgba(61, 242, 255, 0.35);
+}
+
+.pause-hint {
+  margin-top: 16px !important;
+  font-size: 11px !important;
+  opacity: 0.75;
+}
+
+.home-panel {
+  width: min(440px, 92vw);
+  padding: 42px 48px 34px;
+}
+
+.home-panel h1 {
+  font-size: 48px;
+}
+
+.home-panel p {
+  margin-top: 6px;
+}
+
+.home-panel .btn {
+  margin-top: 24px;
+}
+
+.home-panel .pause-hint {
+  margin-top: 18px !important;
 }

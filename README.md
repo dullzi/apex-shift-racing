@@ -27,7 +27,7 @@ npm run build    # typecheck + bundle produksi ke dist/
 | 1 - 4 | Ganti tipe mobil: JDM Drift Coupe → Modern Hypercar → Classic Muscle → Rally Hatch |
 | C | Ganti kamera: Chase → Kap Mesin → Dalam Kabin |
 | R | Reset ke checkpoint terakhir (atau Ulang setelah finish) |
-| Esc | Pause (waktu ikut berhenti) |
+| Esc | Pause — menu jeda: Lanjutkan, Ulangi Balapan, Menu Utama, ganti Mode/Kesulitan/Mobil, Rubber band (waktu ikut berhenti) |
 | F3 | Tampilkan / sembunyikan panel diagnostik (GPU, draw call, permukaan tiap roda) |
 
 ## Alur balapan
