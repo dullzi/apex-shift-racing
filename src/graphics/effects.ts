@@ -251,7 +251,7 @@ export class DriveEffects {
 
     // --- Nitro flames from the exhaust tips --------------------------------------
     if (t.nitroActive) {
-      this.flameAccum += dt * 150;
+      this.flameAccum += dt * 230;
       while (this.flameAccum >= 1) {
         this.flameAccum -= 1;
         for (const local of visual.exhausts) {
@@ -259,10 +259,10 @@ export class DriveEffects {
           const hot = Math.random();
           this.flames.emit({
             x: this.tmp.x, y: this.tmp.y, z: this.tmp.z,
-            vx: -this.forward.x * (5 + Math.random() * 5) + (Math.random() - 0.5) * 1.1,
+            vx: -this.forward.x * (6 + Math.random() * 7) + (Math.random() - 0.5) * 1.2,
             vy: 0.3 + Math.random() * 0.8,
-            vz: -this.forward.z * (5 + Math.random() * 5) + (Math.random() - 0.5) * 1.1,
-            maxLife: 0.16 + Math.random() * 0.12,
+            vz: -this.forward.z * (6 + Math.random() * 7) + (Math.random() - 0.5) * 1.2,
+            maxLife: 0.18 + Math.random() * 0.16,
             s0: 0.5, s1: 0.14,
             a0: 0.95,
             r: 1, g: 0.55 + hot * 0.35, b: 0.18 + (1 - hot) * 0.5,

@@ -108,6 +108,8 @@ export class Hud {
   private rpm = el('hud-rpm');
   private gear = el('hud-gear');
   private nitro = el('hud-nitro');
+  private nitroTag = document.querySelector('.nitro-tag') as HTMLElement;
+  private hudRoot = el('hud');
   private camera = el('hud-camera');
   private carName = el('hud-car');
   private fps = el('hud-fps');
@@ -166,6 +168,8 @@ export class Hud {
 
     if (t.nitroActive !== this.lastNitroActive) {
       this.nitro.classList.toggle('active', t.nitroActive);
+      this.hudRoot.classList.toggle('nitro-on', t.nitroActive);
+      this.nitroTag.textContent = t.nitroActive ? 'NOS' : 'SHIFT';
       this.lastNitroActive = t.nitroActive;
     }
 

@@ -76,9 +76,10 @@ export class Cockpit {
     strip.rotation.x = -0.12;
     this.group.add(strip);
 
-    // Instrument binnacle hood above the cluster, behind the steering wheel.
-    const binnacle = box(0.6, 0.05, 0.24, trim, -0.3, -0.24, -0.85);
-    binnacle.rotation.x = -0.28;
+    // Instrument cluster pedestal + hood, raised above the steering rim.
+    this.group.add(box(0.46, 0.16, 0.2, trim, -0.32, -0.25, -0.88));
+    const binnacle = box(0.62, 0.045, 0.26, trim, -0.32, -0.085, -0.87);
+    binnacle.rotation.x = -0.26;
     this.group.add(binnacle);
 
     // Centre console with a small glowing screen.
@@ -93,26 +94,39 @@ export class Cockpit {
 
     // A-pillars, roof header and roof lining frame the windshield.
     for (const sx of [-1, 1]) {
-      const ap = box(0.065, 1.02, 0.065, trim, sx * 0.9, 0.04, -0.82);
-      ap.rotation.z = sx * 0.24;
+      const ap = box(0.05, 1.0, 0.05, trim, sx * 1.0, 0.06, -0.82);
+      ap.rotation.z = sx * 0.22;
       ap.rotation.x = 0.08;
       this.group.add(ap);
-      this.group.add(box(1.0, 0.04, 0.1, trim, sx * 1.32, -0.26, -0.82));
+      this.group.add(box(0.9, 0.035, 0.08, trim, sx * 1.42, -0.27, -0.82));
     }
     const header = box(2.1, 0.07, 0.1, trim, 0, 0.43, -0.82);
     header.rotation.x = 0.1;
     this.group.add(header);
     this.group.add(box(2.6, 0.3, 0.1, trim, 0, 0.62, -0.82));
 
-    // Rear-view mirror hanging from the header.
-    this.group.add(box(0.045, 0.08, 0.045, trim, 0, 0.38, -0.82));
-    const mirror = box(0.32, 0.075, 0.03, new THREE.MeshStandardMaterial({
-      color: 0x101a28,
-      roughness: 0.12,
-      metalness: 0.9,
-      emissive: 0x0c2d48,
-      emissiveIntensity: 0.8,
-    }), 0, 0.33, -0.82);
+    // Rear-view mirror hanging from the header, with a painted night-road reflection.
+    this.group.add(box(0.04, 0.08, 0.04, trim, 0, 0.38, -0.82));
+    const mirrorCanvas = document.createElement('canvas');
+    mirrorCanvas.width = 128;
+    mirrorCanvas.height = 32;
+    const mg = mirrorCanvas.getContext('2d')!;
+    const sky = mg.createLinearGradient(0, 0, 0, 32);
+    sky.addColorStop(0, '#0b1626');
+    sky.addColorStop(0.55, '#1a3550');
+    sky.addColorStop(0.56, '#16212f');
+    sky.addColorStop(1, '#05070d');
+    mg.fillStyle = sky;
+    mg.fillRect(0, 0, 128, 32);
+    mg.fillStyle = 'rgba(61,242,255,0.4)';
+    mg.fillRect(0, 11, 128, 1.5);
+    mg.fillStyle = 'rgba(255,59,212,0.6)';
+    mg.fillRect(0, 18, 128, 2);
+    mg.fillStyle = 'rgba(255,255,255,0.35)';
+    mg.fillRect(60, 23, 8, 2);
+    const mirrorTex = new THREE.CanvasTexture(mirrorCanvas);
+    mirrorTex.colorSpace = THREE.SRGBColorSpace;
+    const mirror = box(0.3, 0.07, 0.02, new THREE.MeshBasicMaterial({ map: mirrorTex, toneMapped: false }), 0, 0.33, -0.82);
     mirror.rotation.x = -0.08;
     this.group.add(mirror);
 
@@ -165,9 +179,9 @@ export class Cockpit {
 
   private buildDisplay() {
     const mat = new THREE.MeshBasicMaterial({ map: this.displayTexture, toneMapped: false });
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.16), mat);
-    screen.position.set(-0.3, -0.39, -0.75);
-    screen.rotation.x = 0.1;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.18), mat);
+    screen.position.set(-0.32, -0.165, -0.9);
+    screen.rotation.x = 0.24;
     this.group.add(screen);
   }
 
