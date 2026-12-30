@@ -44,7 +44,39 @@ interface Station {
   low?: number;
 }
 
-function loftHull(stations: Station[], radial = 26): THREE.BufferGeometry {
+/** Wheel centres (z, y) in ground coordinates; the body is cut away around them. */
+const WHEEL_Z = 1.32;
+const WHEEL_Y = 0.36;
+const ARCH_RADIUS = 0.44;
+
+function subdivideStations(stations: Station[], maxGap = 0.22): Station[] {
+  const out: Station[] = [];
+  for (let i = 0; i < stations.length - 1; i++) {
+    const a = stations[i];
+    const b = stations[i + 1];
+    const an = a.n ?? 3.4;
+    const bn = b.n ?? 3.4;
+    const al = a.low ?? 0.74;
+    const bl = b.low ?? 0.74;
+    const steps = Math.max(1, Math.ceil(Math.abs(b.z - a.z) / maxGap));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      out.push({
+        z: a.z + (b.z - a.z) * t,
+        w: a.w + (b.w - a.w) * t,
+        yb: a.yb + (b.yb - a.yb) * t,
+        yt: a.yt + (b.yt - a.yt) * t,
+        n: an + (bn - an) * t,
+        low: al + (bl - al) * t,
+      });
+    }
+  }
+  out.push(stations[stations.length - 1]);
+  return out;
+}
+
+function loftHull(source: Station[], radial = 26, archCut = false): THREE.BufferGeometry {
+  const stations = archCut ? subdivideStations(source) : source;
   const M = stations.length;
   const K = radial;
   const positions: number[] = [];
@@ -91,9 +123,33 @@ function loftHull(stations: Station[], radial = 26): THREE.BufferGeometry {
   cap(0, true);
   cap(M - 1, false);
 
+  let finalIndices = indices;
+  if (archCut) {
+    finalIndices = [];
+    const inArch = (x: number, y: number, z: number) => {
+      if (Math.abs(x) < 0.5) return false;
+      for (const az of [-WHEEL_Z, WHEEL_Z]) {
+        const dz = z - az;
+        const dy = y - WHEEL_Y;
+        if (dz * dz + dy * dy < ARCH_RADIUS * ARCH_RADIUS) return true;
+      }
+      return false;
+    };
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t] * 3;
+      const b = indices[t + 1] * 3;
+      const c = indices[t + 2] * 3;
+      const cx = (positions[a] + positions[b] + positions[c]) / 3;
+      const cy = (positions[a + 1] + positions[b + 1] + positions[c + 1]) / 3;
+      const cz = (positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3;
+      if (inArch(cx, cy, cz)) continue;
+      finalIndices.push(indices[t], indices[t + 1], indices[t + 2]);
+    }
+  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
+  geo.setIndex(finalIndices);
   geo.computeVertexNormals();
   return geo;
 }
@@ -203,6 +259,7 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
     clearcoat: 1,
     clearcoatRoughness: 0.035,
     envMapIntensity: 1.15,
+    side: THREE.DoubleSide,
   });
   const mats: SharedMats = {
     carbon: new THREE.MeshStandardMaterial({ color: 0x0c0e14, metalness: 0.55, roughness: 0.4 }),
@@ -223,15 +280,23 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
   return { paint, mats };
 }
 
-/** Wheel arch flares around the four wheel positions (shared across all models). */
+/** Wheel arch flares + dark wheel well liners around the four wheel positions. */
 function addArches(root: THREE.Group, mat: THREE.Material) {
-  const flareGeo = new THREE.TorusGeometry(0.41, 0.03, 8, 24, Math.PI);
+  const flareGeo = new THREE.TorusGeometry(ARCH_RADIUS - 0.02, 0.032, 8, 26, Math.PI);
   flareGeo.rotateY(Math.PI / 2);
+  const linerMat = (mat as THREE.MeshStandardMaterial).clone();
+  linerMat.side = THREE.DoubleSide;
+  linerMat.color = new THREE.Color(0x08090d);
+  const linerGeo = new THREE.CylinderGeometry(ARCH_RADIUS - 0.012, ARCH_RADIUS - 0.012, 0.36, 20, 1, true, 0, Math.PI);
+  linerGeo.rotateZ(Math.PI / 2);
   for (const sx of [-1, 1]) {
-    for (const wz of [-1.32, 1.32]) {
+    for (const wz of [-WHEEL_Z, WHEEL_Z]) {
       const flare = new THREE.Mesh(flareGeo, mat);
-      flare.position.set(sx * 0.865, 0.36, wz);
+      flare.position.set(sx * 0.865, WHEEL_Y, wz);
       root.add(flare);
+      const liner = new THREE.Mesh(linerGeo, linerMat);
+      liner.position.set(sx * 0.84, WHEEL_Y, wz);
+      root.add(liner);
     }
   }
 }
@@ -298,7 +363,7 @@ function buildJdm(root: THREE.Group, paint: THREE.Material, mats: SharedMats): T
       { z: 1.55, w: 0.88, yb: 0.24, yt: 0.72, n: 3.4 },
       { z: 1.98, w: 0.8, yb: 0.29, yt: 0.62, n: 3.2 },
       { z: 2.2, w: 0.56, yb: 0.35, yt: 0.52, n: 3.0 },
-    ], 28),
+    ], 28, true),
     paint,
   );
   hull.castShadow = true;
@@ -406,7 +471,7 @@ function buildHypercar(root: THREE.Group, paint: THREE.Material, mats: SharedMat
       { z: 1.2, w: 0.92, yb: 0.23, yt: 0.5, n: 3.4 },
       { z: 1.85, w: 0.86, yb: 0.27, yt: 0.42, n: 3.2 },
       { z: 2.22, w: 0.64, yb: 0.33, yt: 0.38, n: 3.0 },
-    ], 28),
+    ], 28, true),
     paint,
   );
   hull.castShadow = true;
@@ -515,7 +580,7 @@ function buildMuscle(root: THREE.Group, paint: THREE.Material, mats: SharedMats)
       { z: 1.6, w: 0.94, yb: 0.3, yt: 0.88, n: 3.5 },
       { z: 2.15, w: 0.88, yb: 0.34, yt: 0.82, n: 3.3 },
       { z: 2.34, w: 0.64, yb: 0.4, yt: 0.75, n: 3.1 },
-    ], 28),
+    ], 28, true),
     paint,
   );
   hull.castShadow = true;
@@ -621,7 +686,7 @@ function buildRally(root: THREE.Group, paint: THREE.Material, mats: SharedMats):
       { z: 1.3, w: 0.9, yb: 0.36, yt: 0.92, n: 3.5 },
       { z: 1.86, w: 0.84, yb: 0.42, yt: 0.84, n: 3.3 },
       { z: 2.06, w: 0.62, yb: 0.48, yt: 0.76, n: 3.1 },
-    ], 28),
+    ], 28, true),
     paint,
   );
   hull.castShadow = true;

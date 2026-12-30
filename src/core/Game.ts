@@ -62,6 +62,7 @@ export class Game {
   private accumulator = 0;
   private lastTime = 0;
   private braking = false;
+  private brakeLightsOn = false;
   private hintIndex = -1;
   private outOfBoundsTime = 0;
 
@@ -206,6 +207,7 @@ export class Game {
     this.cameraRig.snap();
     this.accumulator = 0;
     this.braking = false;
+    this.brakeLightsOn = false;
     this.hintIndex = nearestSampleIndex(this.track, x, z);
     this.outOfBoundsTime = 0;
   }
@@ -336,7 +338,11 @@ ${parts[2]}   ${parts[3]}`;
     const speedNow = this.vehicle.telemetry.signedSpeed;
     const decel = dt > 1e-4 && !this.paused ? (this.lastFrameSpeed - speedNow) / dt : 0;
     this.lastFrameSpeed = speedNow;
-    const brakeLights = !this.paused && (this.braking || decel > 4);
+    // Hysteresis: keeps the brake lights from blinking when the deceleration hovers at the threshold.
+    if (this.paused) this.brakeLightsOn = false;
+    else if (this.braking || decel > 4.5) this.brakeLightsOn = true;
+    else if (decel < 2.5) this.brakeLightsOn = false;
+    const brakeLights = this.brakeLightsOn;
     updateCarVisual(this.carVisual, this.vehicle, this.renderPos, this.renderQuat, brakeLights);
     this.effects.update(dt, this.vehicle, this.renderPos, this.renderQuat, this.carVisual, brakeLights);
     this.cameraRig.update(dt, this.vehicle);

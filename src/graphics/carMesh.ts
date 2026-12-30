@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../vehicle/Vehicle';
-import { buildCarModel, CAR_MODELS, type CarType } from './carModels';
+import { buildCarModel, BODY_ORIGIN_HEIGHT, CAR_MODELS, type CarType } from './carModels';
 
 export interface CarVisual {
   type: CarType;
@@ -44,6 +44,13 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
   };
 }
 
+/** Physics wheel anchors (car-local): x ±0.84, z ±1.32, rest centre 0.36 m above the ground. */
+const WHEEL_X = 0.84;
+const WHEEL_Z = 1.32;
+const WHEEL_REST_Y = 0.36 - BODY_ORIGIN_HEIGHT;
+/** How far the wheel may visually rise into its arch before the clamp kicks in. */
+const WHEEL_COMPRESSION_LIMIT = 0.05;
+
 const _qSteer = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
@@ -75,8 +82,11 @@ export function updateCarVisual(
       // World-space wheel centre from the suspension raycast, converted to car-local space.
       _wheelPos.set(hard.x, hard.y, hard.z).addScaledVector(_down, len).sub(bodyPos).applyQuaternion(_qInv);
     } else {
-      _wheelPos.set(0, -0.36, 0);
+      // Fallback: the wheel's rest position so a missed ray never drops it inside the body.
+      _wheelPos.set(i % 2 === 0 ? -WHEEL_X : WHEEL_X, WHEEL_REST_Y, i < 2 ? WHEEL_Z : -WHEEL_Z);
     }
+    // Never let the tyre climb past the wheel arch when the suspension bottoms out.
+    _wheelPos.y = Math.min(_wheelPos.y, WHEEL_REST_Y + WHEEL_COMPRESSION_LIMIT);
     _qSteer.setFromAxisAngle(_up, i < 2 ? vehicle.steerAngle : 0);
     _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
     const w = visual.wheels[i];
