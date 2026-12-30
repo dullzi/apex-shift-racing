@@ -1,7 +1,6 @@
 import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
-import { CAR_CONFIGS } from '../graphics/glbCars';
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -187,8 +186,6 @@ export class Hud {
   private resNote = el('res-note');
   private retryBtn = el('res-retry');
   private pauseMeta = el('pause-meta');
-  private pauseCarName = el('pause-car-name');
-  private pauseCarGroup = el('pause-car-group');
   private pauseHelp = el('pause-help');
   private pauseControls = el('pause-controls');
   private minimap: Minimap;
@@ -206,24 +203,6 @@ export class Hud {
   constructor(track: TrackData) {
     const canvas = el('minimap') as HTMLCanvasElement;
     this.minimap = new Minimap(canvas, track);
-    this.renderPauseCars();
-  }
-
-  private renderPauseCars() {
-    this.pauseCarGroup.innerHTML = CAR_CONFIGS.map(
-      (car, i) => `
-      <button type="button" class="pc-car" data-car="${car.id}" title="${car.name}">
-        <b>${i + 1}</b><span>${car.name}</span>
-      </button>`,
-    ).join('');
-  }
-
-  setCarType(id: string) {
-    for (const btn of Array.from(this.pauseCarGroup.querySelectorAll<HTMLButtonElement>('button[data-car]'))) {
-      btn.classList.toggle('on', btn.dataset.car === id);
-    }
-    const car = CAR_CONFIGS.find((c) => c.id === id);
-    if (car) this.pauseCarName.textContent = car.name;
   }
 
   setPauseMeta(text: string) {
@@ -238,7 +217,6 @@ export class Hud {
     onResume: () => void;
     onRestart: () => void;
     onHome: () => void;
-    onCar: (id: string) => void;
   }) {
     el('pause-resume').addEventListener('click', handlers.onResume);
     el('pause-restart').addEventListener('click', handlers.onRestart);
@@ -247,10 +225,6 @@ export class Hud {
       const open = this.pauseControls.classList.toggle('hidden') === false;
       this.pauseHelp.classList.toggle('active', open);
       this.pauseHelp.textContent = open ? 'Tutup Kontrol' : 'Kontrol';
-    });
-    this.pauseCarGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-car]') as HTMLButtonElement | null;
-      if (btn?.dataset.car) handlers.onCar(btn.dataset.car);
     });
   }
 

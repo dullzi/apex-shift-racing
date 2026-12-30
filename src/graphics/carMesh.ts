@@ -51,9 +51,6 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
 const WHEEL_X = 0.84;
 const WHEEL_Z = 1.32;
 const WHEEL_REST_Y = 0.36 - BODY_ORIGIN_HEIGHT;
-/** How far the wheel may visually rise into its arch before the clamp kicks in. */
-const WHEEL_COMPRESSION_LIMIT = 0.05;
-
 const _qSteer = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
@@ -88,8 +85,6 @@ export function updateCarVisual(
       // Fallback: the wheel's rest position so a missed ray never drops it inside the body.
       _wheelPos.set(i % 2 === 0 ? -WHEEL_X : WHEEL_X, WHEEL_REST_Y, i < 2 ? WHEEL_Z : -WHEEL_Z);
     }
-    // Never let the tyre climb past the wheel arch when the suspension bottoms out.
-    _wheelPos.y = Math.min(_wheelPos.y, WHEEL_REST_Y + WHEEL_COMPRESSION_LIMIT);
     _qSteer.setFromAxisAngle(_up, i < 2 ? vehicle.steerAngle : 0);
     _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
     const w = visual.wheels[i];
