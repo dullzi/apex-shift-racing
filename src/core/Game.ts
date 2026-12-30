@@ -21,6 +21,7 @@ import {
 } from '../world/track';
 import { createCheckpoints, type CheckpointSystem } from '../world/checkpoints';
 import { createCityEnvironment, createNightEnvironmentTexture, type CityEnvironment } from '../world/environment';
+import { MAP_ORDER, mapTheme, type MapId, type MapTheme } from '../world/mapThemes';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
@@ -98,7 +99,9 @@ export class Game {
   readonly brakeDecel: number;
   private carId: string = CAR_CONFIGS[0].id;
   private carLoadSeq = 0;
-  private readonly envTexture: THREE.Texture;
+  private envTexture: THREE.Texture;
+  private skyTexture: THREE.Texture | null = null;
+  private mapId: MapId = 'downtown';
   private garage!: GarageUI;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
@@ -110,7 +113,7 @@ export class Game {
   private order: number[] = [0];
   private carType: CarType = 'hypercar';
   private readonly lights: SceneLights;
-  private readonly city: CityEnvironment;
+  private city: CityEnvironment;
   private readonly composer: EffectComposer;
   private readonly bloom: UnrealBloomPass;
   private readonly stepFrom = new THREE.Vector3();
@@ -147,12 +150,14 @@ export class Game {
     this.scene.fog = new THREE.FogExp2(0x151627, 0.0078);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const nightSky = createNightEnvironmentTexture();
+    const nightSky = createNightEnvironmentTexture(mapTheme(this.mapId));
+    nightSky.mapping = THREE.EquirectangularReflectionMapping;
     this.envTexture = pmrem.fromEquirectangular(nightSky).texture;
     this.scene.environment = this.envTexture;
     this.scene.environmentIntensity = 0.75;
-    nightSky.dispose();
+    this.scene.background = nightSky;
     pmrem.dispose();
+    this.skyTexture = nightSky;
 
     this.lights = createSceneLights(this.scene);
 
@@ -163,7 +168,7 @@ export class Game {
     this.track = buildTrackData();
     addTrackColliders(this.world, this.track, this.surfaces);
     this.scene.add(createTrackVisuals(this.track, this.renderer));
-    this.city = createCityEnvironment(this.track, this.renderer);
+    this.city = createCityEnvironment(this.track, this.renderer, mapTheme(this.mapId));
     this.scene.add(this.city.group);
     this.checkpoints = createCheckpoints(this.track);
 
@@ -220,6 +225,9 @@ export class Game {
         void this.setCarId(id);
       },
     });
+    this.hud.setMapHandlers((id) => this.setMap(id));
+    this.applyMapAtmosphere(mapTheme(this.mapId));
+    this.hud.setMap(this.mapId);
     void this.setCarId(this.carId);
 
     this.spawnAiRacers();
@@ -440,6 +448,10 @@ export class Game {
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
+    if (this.input.wasPressed('KeyP')) {
+      const next = MAP_ORDER[(MAP_ORDER.indexOf(this.mapId) + 1) % MAP_ORDER.length];
+      this.setMap(next);
+    }
     for (let i = 0; i < CAR_CONFIGS.length; i++) {
       if (this.input.wasPressed(`Digit${i + 1}`)) void this.setCarId(CAR_CONFIGS[i].id);
     }
@@ -495,6 +507,40 @@ export class Game {
         this.garage.setLoading(null);
       }
     }
+  }
+
+  /** Switch map theme (Downtown / Coastal / Mountain / Desert). Physics untouched. */
+  setMap(id: string) {
+    const theme = mapTheme(id);
+    if (theme.id === this.mapId) return;
+    this.mapId = theme.id;
+    this.applyMapAtmosphere(theme);
+    this.scene.remove(this.city.group);
+    this.city.dispose();
+    this.city = createCityEnvironment(this.track, this.renderer, theme);
+    this.scene.add(this.city.group);
+    this.hud.setMap(theme.id);
+    this.hud.flashNotice(`Peta: ${theme.label}`);
+  }
+
+  private applyMapAtmosphere(theme: MapTheme) {
+    this.scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
+    const sky = createNightEnvironmentTexture(theme);
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const oldEnv = this.envTexture;
+    const oldSky = this.skyTexture;
+    this.envTexture = pmrem.fromEquirectangular(sky).texture;
+    pmrem.dispose();
+    this.scene.environment = this.envTexture;
+    this.scene.background = sky;
+    this.skyTexture = sky;
+    oldEnv.dispose();
+    oldSky?.dispose();
+    this.lights.hemi.color.setHex(theme.hemi[0]);
+    this.lights.hemi.groundColor.setHex(theme.hemi[1]);
+    this.lights.hemi.intensity = theme.hemi[2];
+    this.lights.sun.color.setHex(theme.moon);
   }
 
   private surfaceSummary(): string {

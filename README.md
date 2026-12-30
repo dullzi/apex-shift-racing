@@ -299,3 +299,32 @@ Screenshot: `node scripts/shot-car.mjs` (5 sudut), `node scripts/cars4.mjs` (4 t
 4. `1`–`4` mengganti model semua mobil; selesaikan 3 lap untuk tabel hasil.
 5. `npm run aitest` untuk simulasi headless; `APP_URL=http://127.0.0.1:5173/ node scripts/smoke-ai.mjs`
    untuk smoke browser.
+
+## Tahap 5 — Model GLB asli + 4 tema peta (realisme)
+
+### Mobil GLB (`src/graphics/glbCars.ts`, `src/graphics/carsConfig.js`, `src/ui/garage.ts`)
+
+- 8 file `.glb` di `assets/` dimuat dengan `GLTFLoader` (tanpa Draco) dan dipakai sebagai mobil pemain:
+  Silver Lightning Concept, C 63 AMG DTM, AMG GT3, AMG GT Black Series, Mercedes W17, SLK 55 AMG,
+  Old Rusty, Stylized Street. Semua sudah diorientasikan ke +Z, diskalakan ke panjang nyata
+  (4,5–5,2 m), dan ditempel ke permukaan jalan (offset `BODY_ORIGIN_HEIGHT`).
+- Pilih lewat panel **Garage** (`G`) — klik kartu / tombol `1`–`8` / `←` `→` + `Enter`;
+  model di-cache per id dan indikator "Memuat model…" muncul saat pertama kali dimuat.
+- Material asli dipertahankan (tekstur + PBR), `envMapIntensity` 1.5 supaya mengkilap di lingkungan
+  malam. Plane ground/shadow bawaan model di beberapa GLB disembunyikan otomatis.
+- Headlight, underglow, exhaust, lampu rem tetap tersambung; fisika mobil tidak berubah
+  (tetap tangga roda prosedural). Mobil AI tetap memakai `buildCarModel()` prosedural sebagai
+  fallback — `createCarMesh` tidak dihapus.
+- `scripts/shot-glb-maps.mjs` — screenshot 8 mobil + 4 peta (butuh dev server; argumen URL).
+
+### 4 tema peta (`src/world/mapThemes.ts` + `src/world/environment.ts`)
+
+- Panel **PETA** di kanan atas (atau tombol `P`) mengganti suasana peta tanpa me-restart balapan
+  dan tanpa menyentuh collider/fisika: **Downtown**, **Coastal**, **Mountain**, **Desert** —
+  palet langit, fog (warna + densitas), warna lampu/hemi/bulan, jumlah & tinggi gedung
+  (near/far), jenis pohon (leafy / palm / pine / scrub) dan warna billboard mengikuti
+  `MAPS` di `maps.js`.
+- Skybox equirectangular + PMREM environment dibangun ulang per tema sehingga refleksi aspal dan
+  bodi mobil ikut berubah; pohon ditanam instanced (trunk + foliage, 2 draw call per tema).
+- `createNightEnvironmentTexture(theme)` dan `createCityEnvironment(track, renderer, theme)`
+  tetap kompatibel tanpa argumen (default Downtown).
