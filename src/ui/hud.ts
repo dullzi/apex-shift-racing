@@ -221,12 +221,13 @@ export class Hud {
     this.noticeTimer = window.setTimeout(() => this.notice.classList.add('hidden'), ms);
   }
 
-  setCamera(label: string) {
-    this.camera.textContent = `Kamera · ${label}`;
+  setCamera(label: string, mode: string) {
+    this.camera.textContent = label;
+    el('hud').classList.toggle('mode-cockpit', mode === 'cockpit');
   }
 
   setCarName(label: string) {
-    this.carName.textContent = `Mobil · ${label}`;
+    this.carName.textContent = label;
   }
 
   setFps(fps: number) {
