@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createSurfaceTextures } from '../graphics/textures';
 import {
   barrierOffsetAt,
   distanceToShortcut,
@@ -252,7 +253,15 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
   // --- Kerbs (red/white) on both road edges ---------------------------------
   const kerbTex = makeKerbTexture();
   kerbTex.anisotropy = maxAniso;
-  const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTex });
+  const facadeTex = createSurfaceTextures();
+  const facadeNormal = facadeTex.facadeNormal.clone();
+  facadeNormal.needsUpdate = true;
+  const kerbMat = new THREE.MeshLambertMaterial({
+    map: kerbTex,
+    normalMap: facadeTex.curbNormal.clone(),
+    normalScale: new THREE.Vector2(0.5, 0.5),
+  });
+  kerbMat.normalMap!.needsUpdate = true;
   for (const side of [-1, 1] as const) {
     const inner = track.halfWidth - 0.15;
     const outer = track.halfWidth + 0.62;
@@ -408,6 +417,8 @@ export function createCityEnvironment(track: TrackData, renderer: THREE.WebGLRen
         emissive: new THREE.Color(0xffffff),
         emissiveIntensity: 0.4,
         color: 0x8e99ad,
+        normalMap: facadeNormal,
+        normalScale: new THREE.Vector2(0.8, 0.8),
       }),
   );
   const skylineMaterials = windowTextures.map(
