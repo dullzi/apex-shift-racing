@@ -1,256 +1,260 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { CarType } from './carModels';
+import { BODY_ORIGIN_HEIGHT } from './carModels';
+import type { CarVisual } from './carMesh';
+import { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS, type CarConfig } from './carsConfig';
 
-export interface GlbCarDef {
-  /** GLB path under the site root. */
-  url: string;
-  /** Yaw applied first so the model faces +Z (physics forward). */
-  yaw?: number;
+export type { CarConfig };
+export { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS };
+
+const loader = new GLTFLoader();
+const cache = new Map<string, Promise<CarVisual>>();
+
+function isMeshVisible(mesh: THREE.Mesh): boolean {
+  for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
+    if (!o.visible) return false;
+  }
+  return true;
 }
 
-export const GLB_CARS: Record<CarType, GlbCarDef> = {
-  jdm: { url: '/2017_mercedes-benz_c_63_amg_dtm.glb' },
-  hypercar: { url: '/2021_mercedes-benz_amg_gt_black_series.glb' },
-  muscle: { url: '/2020_mercedes-benz_amg_gt3.glb' },
-  rally: { url: '/2011_mercedes-benz_silver_lightning_concept.glb' },
-};
-
-export interface GlbCarModel {
-  /** Body (everything except the wheels) in "parts" space: ground y = 0, +Z forward. */
-  body: THREE.Group;
-  /** FL, FR, RL, RR — pivot at each wheel centre, same space as `body`. */
-  wheels: THREE.Group[];
-  info: { wheelbase: number; track: number; radius: number };
-}
-
-const WHEEL_RE = /wheel|tyre|tire|rim/i;
-const IGNORE_RE = /steering|interior|door|seat|brake|calliper|caliper|badge|mirror/i;
-
-const _v = new THREE.Vector3();
-
-/**
- * Keeps only the deepest matching nodes: Sketchfab rigs often wrap the four
- * wheels in a shared node whose name also contains "wheel".
- */
-function leafMost(nodes: THREE.Object3D[]): THREE.Object3D[] {
-  const set = new Set(nodes);
-  return nodes.filter((n) => {
-    let hasHitChild = false;
-    n.traverse((c) => {
-      if (c !== n && set.has(c)) hasHitChild = true;
-    });
-    return !hasHitChild;
-  });
-}
-
-function collectWheelNodes(root: THREE.Object3D): THREE.Object3D[] {
-  const hits: THREE.Object3D[] = [];
-  root.traverse((o) => {
-    const name = o.name || '';
-    if (!name || IGNORE_RE.test(name)) return;
-    if (WHEEL_RE.test(name)) hits.push(o);
-  });
-  return leafMost(hits);
-}
-
-function boxOf(nodes: THREE.Object3D[]): THREE.Box3 {
+function meshBox(mesh: THREE.Mesh): THREE.Box3 {
+  const geo = mesh.geometry;
+  if (!geo.boundingBox) geo.computeBoundingBox();
   const box = new THREE.Box3();
-  for (const n of nodes) box.union(new THREE.Box3().setFromObject(n));
+  if (!geo.boundingBox) return box;
+  box.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
   return box;
 }
 
-async function buildFromGltf(def: GlbCarDef): Promise<GlbCarModel> {
-  const loader = new GLTFLoader();
-  let gltf;
-  try {
-    gltf = await loader.loadAsync(def.url);
-  } catch (err) {
-    throw new Error(`gagal memuat ${def.url}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  const source = gltf.scene;
-  source.rotation.y = def.yaw ?? 0;
-  source.updateMatrixWorld(true);
-
-  // The cockpit view uses its own overlay, so the modelled interior is dead weight.
-  const INTERIOR_RE = /interior|_int_|seat|steering|dashboard|pedal|dash_/i;
-  source.traverse((o) => {
-    if (INTERIOR_RE.test(o.name || '')) o.visible = false;
-  });
-
-  // Transmission materials force an extra full-scene render pass per frame;
-  // swap the glass for plain transparency - visually the same at night, far cheaper.
-  source.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of mats) {
-      const phys = m as THREE.MeshPhysicalMaterial;
-      if (phys.transmission && phys.transmission > 0) {
-        phys.transmission = 0;
-        phys.transparent = true;
-        phys.opacity = Math.min(phys.opacity, 0.55);
-        phys.depthWrite = false;
-      }
-    }
-  });
-
-  const wheelNodes = collectWheelNodes(source);
-  if (wheelNodes.length < 4) throw new Error(`node roda tidak lengkap di ${def.url} (${wheelNodes.length})`);
-
-  const whole = new THREE.Box3().setFromObject(source);
-  const centre = whole.getCenter(new THREE.Vector3());
-
-  const corners: Record<'FL' | 'FR' | 'RL' | 'RR', THREE.Object3D[]> = { FL: [], FR: [], RL: [], RR: [] };
-  for (const n of wheelNodes) {
-    const c = new THREE.Box3().setFromObject(n).getCenter(_v).clone();
-    const key = `${c.z >= centre.z ? 'F' : 'R'}${c.x <= centre.x ? 'L' : 'R'}` as keyof typeof corners;
-    corners[key].push(n);
-  }
-  if (!corners.FL.length || !corners.FR.length || !corners.RL.length || !corners.RR.length) {
-    throw new Error(`roda tidak bisa dipetakan ke 4 sudut di ${def.url}`);
-  }
-
-  const boxes = {
-    FL: boxOf(corners.FL),
-    FR: boxOf(corners.FR),
-    RL: boxOf(corners.RL),
-    RR: boxOf(corners.RR),
-  };
-  const cOf = (b: THREE.Box3) => b.getCenter(new THREE.Vector3());
-  const frontZ = (cOf(boxes.FL).z + cOf(boxes.FR).z) / 2;
-  const rearZ = (cOf(boxes.RL).z + cOf(boxes.RR).z) / 2;
-  const leftX = (cOf(boxes.FL).x + cOf(boxes.RL).x) / 2;
-  const rightX = (cOf(boxes.FR).x + cOf(boxes.RR).x) / 2;
-  const wheelbase = Math.abs(frontZ - rearZ);
-  const track = Math.abs(rightX - leftX);
-  const radius = (boxes.FL.getSize(new THREE.Vector3()).y + boxes.FR.getSize(new THREE.Vector3()).y) / 4;
-  if (!(wheelbase > 1e-6) || !(track > 1e-6) || !(radius > 1e-6)) throw new Error(`layout roda aneh di ${def.url}`);
-
-  // Physics rig: wheelbase 2.64 m (z ±1.32), track 1.68 m (x ±0.84), radius 0.36 m.
-  const sx = 1.68 / track;
-  const sz = 2.64 / wheelbase;
-  const sy = (sx + sz) / 2;
-
-  const parts = new THREE.Group();
-  parts.name = 'glb-parts';
-  const inner = new THREE.Group();
-  inner.add(source);
-  parts.add(inner);
-  inner.scale.set(sx, sy, sz);
-  inner.position.set(-((leftX + rightX) / 2) * sx, -whole.min.y * sy, -((frontZ + rearZ) / 2) * sz);
-  parts.updateMatrixWorld(true);
-
-  const hub = new THREE.Group();
-  hub.name = 'glb-wheels';
-  parts.add(hub);
-  parts.updateMatrixWorld(true);
-
-  const wheels: THREE.Group[] = [];
-  for (const key of ['FL', 'FR', 'RL', 'RR'] as const) {
-    const c = cOf(boxes[key]);
-    const pivot = new THREE.Group();
-    pivot.name = `wheel-${key}`;
-    pivot.position.set(c.x * sx + inner.position.x, c.y * sy + inner.position.y, c.z * sz + inner.position.z);
-    hub.add(pivot);
-    hub.updateMatrixWorld(true);
-    for (const n of corners[key]) pivot.attach(n);
-    wheels.push(pivot);
-  }
-  parts.updateMatrixWorld(true);
-  mergeBodyByMaterial(parts);
-
-  return {
-    body: parts,
-    wheels,
-    info: { wheelbase: wheelbase * sz, track: track * sx, radius: radius * sy },
-  };
-}
-
-
-/** Collapses the body's many small meshes into one mesh per material (draw-call win). */
-function mergeBodyByMaterial(root: THREE.Object3D) {
+function visibleBox(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
-  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  const meshes: THREE.Mesh[] = [];
+  const box = new THREE.Box3();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
-    for (let p: THREE.Object3D | null = mesh; p; p = p.parent) if (!p.visible) return;
-    if (Array.isArray(mesh.material)) return;
-    const src = mesh.geometry;
-    const g = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'uv'] as const) {
-      const attr = src.getAttribute(name);
-      if (attr) g.setAttribute(name, attr.clone());
-    }
-    if (!g.getAttribute('normal')) g.computeVertexNormals();
-    g.applyMatrix4(mesh.matrixWorld);
-    if (src.index) {
-      g.setIndex(src.index.clone());
-    } else {
-      const count = g.getAttribute('position').count;
-      const idx = new Uint32Array(count);
-      for (let i = 0; i < count; i++) idx[i] = i;
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-    }
-    const list = groups.get(mesh.material as THREE.Material) ?? [];
-    list.push(g);
-    groups.set(mesh.material as THREE.Material, list);
-    meshes.push(mesh);
+    if (mesh.isMesh && isMeshVisible(mesh)) box.union(meshBox(mesh));
   });
-  if (meshes.length < 2) {
-    groups.forEach((list) => list.forEach((g) => g.dispose()));
-    return;
-  }
-  const holder = new THREE.Group();
-  holder.name = 'merged-body';
-  root.add(holder);
-  groups.forEach((list, mat) => {
-    const merged = mergeGeometries(list, false);
-    list.forEach((g) => g.dispose());
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.castShadow = true;
-    holder.add(mesh);
+  return box;
+}
+
+/** Hide ground / shadow-catcher planes baked into a few of the source models. */
+function hideGroundPlanes(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
   });
-  for (const m of meshes) {
-    m.visible = false;
+  const full = new THREE.Box3();
+  for (const mesh of meshes) full.union(meshBox(mesh));
+  const fullSize = full.getSize(new THREE.Vector3());
+  const fullArea = Math.max(1e-9, fullSize.x * fullSize.z);
+  for (const mesh of meshes) {
+    const size = meshBox(mesh).getSize(new THREE.Vector3());
+    const footprint = size.x * size.z;
+    const flat = size.y <= Math.max(fullSize.y, 1e-6) * 0.01;
+    const nameLooksGround = /ground|plane00?1/i.test(mesh.name);
+    if (flat && (footprint >= fullArea * 0.5 || nameLooksGround)) mesh.visible = false;
   }
 }
 
-const cache = new Map<CarType, Promise<GlbCarModel>>();
-
-export function loadGlbCar(type: CarType): Promise<GlbCarModel> {
-  const def = GLB_CARS[type];
-  if (!def) return Promise.reject(new Error(`tidak ada glb untuk ${type}`));
-  let p = cache.get(type);
-  if (!p) {
-    p = buildFromGltf(def);
-    cache.set(type, p);
-    p.catch(() => cache.delete(type));
+function convertMaterial(
+  material: THREE.Material,
+  meshName: string,
+  config: CarConfig,
+): THREE.Material {
+  if (material instanceof THREE.MeshBasicMaterial) {
+    const fallback = config.materialColors
+      ? /wheel/i.test(meshName)
+        ? config.materialColors.wheels
+        : config.materialColors.body
+      : undefined;
+    const isBlack = !material.map && material.color.getHex() === 0x000000;
+    const std = new THREE.MeshStandardMaterial({
+      name: material.name,
+      color: isBlack && fallback !== undefined ? fallback : material.color.clone(),
+      map: material.map ?? null,
+      vertexColors: material.vertexColors,
+      transparent: material.transparent,
+      opacity: material.opacity,
+      side: material.side,
+      metalness: 0.5,
+      roughness: 0.35,
+      envMapIntensity: 1.5,
+    });
+    material.dispose();
+    return std;
   }
-  return p;
+  const phys = material as THREE.MeshPhysicalMaterial;
+  if (phys.transmission && phys.transmission > 0) {
+    phys.transmission = 0;
+    phys.transparent = true;
+    phys.opacity = Math.min(phys.opacity, 0.55);
+    phys.depthWrite = false;
+  }
+  const pbr = material as THREE.MeshStandardMaterial;
+  if ('envMapIntensity' in material) pbr.envMapIntensity = 1.5;
+  return material;
 }
 
-/** Clone sharing geometry & materials (safe per AI car). */
-export function cloneGlbCar(model: GlbCarModel): GlbCarModel {
-  const body = model.body.clone(true);
-  const hub = body.getObjectByName('glb-wheels');
-  const wheels: THREE.Group[] = [];
-  for (const key of ['FL', 'FR', 'RL', 'RR']) {
-    const w = hub?.getObjectByName(`wheel-${key}`) as THREE.Group | undefined;
-    if (!w) throw new Error('pivot roda glb hilang');
-    wheels.push(w);
-  }
-  body.traverse((o) => {
+function setupMeshes(root: THREE.Object3D, config: CarConfig) {
+  root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) {
-      mesh.castShadow = true;
-      mesh.userData.sharedGlb = true;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map((m) => convertMaterial(m, mesh.name, config));
+    } else if (mesh.material) {
+      mesh.material = convertMaterial(mesh.material, mesh.name, config);
     }
   });
-  return { body, wheels, info: model.info };
 }
 
+function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
+  const group = new THREE.Group();
+  group.name = `Car_${config.id}`;
+  group.add(scene);
+
+  const halfLen = config.targetLength / 2;
+
+  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  headlight.position.set(0, 0.02, halfLen - 0.3);
+  headlight.target.position.set(0, -1.1, 22);
+  group.add(headlight);
+  group.add(headlight.target);
+
+  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
+  underglow.position.set(0, -0.3, 0);
+  group.add(underglow);
+
+  const exhaustZ = -(halfLen - 0.08);
+  const exhausts = [new THREE.Vector3(-0.3, -0.3, exhaustZ), new THREE.Vector3(0.3, -0.3, exhaustZ)];
+
+  return {
+    id: config.id,
+    group,
+    wheels: [],
+    brakeLightMat: new THREE.MeshStandardMaterial(),
+    headLightMat: new THREE.MeshStandardMaterial(),
+    headlight,
+    underglow,
+    exhausts,
+  };
+}
+
+async function loadCarVisualUncached(config: CarConfig): Promise<CarVisual> {
+  const gltf = await loader.loadAsync(config.filePath);
+  const root = gltf.scene;
+  // The cockpit camera uses its own overlay, so the modelled interior is dead weight.
+  const INTERIOR_RE = /interior|_int_|seat|steering|dashboard|pedal|dash_/i;
+  root.traverse((o) => {
+    if (INTERIOR_RE.test(o.name || '')) o.visible = false;
+  });
+  hideGroundPlanes(root);
+  setupMeshes(root, config);
+
+  // Spin the model so its nose points to +Z, then normalise scale and ground contact.
+  const spin = new THREE.Group();
+  spin.name = 'Normalized';
+  spin.rotation.y = config.rotationOffset;
+  spin.add(root);
+
+  const initialBox = visibleBox(spin);
+  const initialSize = initialBox.getSize(new THREE.Vector3());
+  const length = Math.max(initialSize.x, initialSize.z);
+  const scale = config.targetLength / Math.max(length, 1e-6);
+  spin.scale.setScalar(scale);
+
+  const scaledBox = visibleBox(spin);
+  const center = scaledBox.getCenter(new THREE.Vector3());
+  spin.position.set(-center.x, -scaledBox.min.y, -center.z);
+
+  // Wrapper puts the model's tyres at the road surface while the visual group origin
+  // stays at the physics body centre (matches the procedural car convention).
+  const road = new THREE.Group();
+  road.name = 'RoadOffset';
+  road.position.y = -BODY_ORIGIN_HEIGHT;
+  road.add(spin);
+
+  return buildVisual(config, road);
+}
+
+export function getCarVisual(id: string): Promise<CarVisual> {
+  const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
+  if (!config) return Promise.reject(new Error(`Unknown car id: ${id}`));
+  let pending = cache.get(id);
+  if (!pending) {
+    pending = loadCarVisualUncached(config);
+    cache.set(id, pending);
+    // A failed load should not poison the cache.
+    pending.catch(() => {
+      if (cache.get(id) === pending) cache.delete(id);
+    });
+  }
+  return pending;
+}
+
+export function isCarCached(id: string): boolean {
+  return cache.has(id);
+}
+
+export function getCarCacheSize(): number {
+  return cache.size;
+}
+
+/** Measure the normalized IRL-sized model in car-local space (road at y = 0). */
+export async function measureCar(id: string): Promise<{
+  id: string;
+  length: number;
+  width: number;
+  height: number;
+  minY: number;
+  groupMinY: number;
+  rotationOffset: number;
+}> {
+  const visual = await getCarVisual(id);
+  const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
+  visual.group.updateMatrixWorld(true);
+  const inv = visual.group.matrixWorld.clone().invert();
+  const box = new THREE.Box3();
+  visual.group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !isMeshVisible(mesh)) return;
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    if (!geo.boundingBox) return;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
+    box.union(new THREE.Box3().copy(geo.boundingBox).applyMatrix4(m));
+  });
+  const size = box.getSize(new THREE.Vector3());
+  return {
+    id,
+    length: size.z,
+    width: size.x,
+    height: size.y,
+    minY: box.min.y + BODY_ORIGIN_HEIGHT,
+    groupMinY: box.min.y,
+    rotationOffset: config.rotationOffset,
+  };
+}
+
+/** Empty visual used while the first GLB is still streaming in. */
+export function createPendingCarVisual(): CarVisual {
+  const group = new THREE.Group();
+  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  headlight.position.set(0, 0.02, 2);
+  headlight.target.position.set(0, -1.1, 22);
+  group.add(headlight, headlight.target);
+  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
+  underglow.position.set(0, -0.3, 0);
+  group.add(underglow);
+  return {
+    id: '',
+    group,
+    wheels: [],
+    brakeLightMat: new THREE.MeshStandardMaterial(),
+    headLightMat: new THREE.MeshStandardMaterial(),
+    headlight,
+    underglow,
+    exhausts: [],
+  };
+}

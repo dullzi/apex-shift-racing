@@ -2,7 +2,6 @@ import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
 import type { Difficulty } from '../ai/AiDriver';
-import type { CarType } from '../graphics/carModels';
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -244,9 +243,9 @@ export class Hud {
     this.posCell.classList.toggle('hidden', mode === 'timetrial');
   }
 
-  setCarType(type: CarType) {
+  setCarType(id: string) {
     for (const btn of Array.from(this.pauseCarGroup.querySelectorAll<HTMLButtonElement>('button[data-car]'))) {
-      btn.classList.toggle('on', btn.dataset.car === type);
+      btn.classList.toggle('on', btn.dataset.car === id);
     }
   }
 
@@ -258,7 +257,7 @@ export class Hud {
     onMode: (mode: 'race' | 'timetrial') => void;
     onDifficulty: (diff: Difficulty) => void;
     onRubberBand: (on: boolean) => void;
-    onCar: (type: CarType) => void;
+    onCar: (id: string) => void;
   }) {
     el('pause-resume').addEventListener('click', handlers.onResume);
     el('pause-restart').addEventListener('click', handlers.onRestart);
@@ -274,7 +273,7 @@ export class Hud {
     });
     this.pauseCarGroup.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-car]') as HTMLButtonElement | null;
-      if (btn) handlers.onCar(btn.dataset.car as CarType);
+      if (btn?.dataset.car) handlers.onCar(btn.dataset.car);
     });
     this.pauseRbToggle.addEventListener('change', () => handlers.onRubberBand(this.pauseRbToggle.checked));
   }
@@ -421,6 +420,10 @@ export class Hud {
 
   setCarName(label: string) {
     this.carName.textContent = label;
+  }
+
+  setCarLoading(loading: boolean) {
+    el('hud-car-loading').classList.toggle('hidden', !loading);
   }
 
   setFps(fps: number) {

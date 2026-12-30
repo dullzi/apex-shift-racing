@@ -25,6 +25,7 @@
         <div class="meta-badges">
           <span class="chip" id="hud-fps">-- FPS</span>
           <span class="chip sound" id="hud-sound">Suara · On</span>
+          <span class="chip loading hidden" id="hud-car-loading">Memuat model…</span>
         </div>
         <div class="diag hidden" id="hud-diag">
           <div class="diag-grid">
@@ -74,11 +75,12 @@
           <div class="help-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
           <div class="help-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
           <div class="help-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera</span></div>
-          <div class="help-row"><span class="keys"><kbd>1</kbd>–<kbd>4</kbd></span><span>Ganti mobil</span></div>
+          <div class="help-row"><span class="keys"><kbd>1</kbd>–<kbd>8</kbd></span><span>Ganti mobil</span></div>
+          <div class="help-row"><span class="keys"><kbd>G</kbd></span><span>Garage · pilih mobil</span></div>
           <div class="help-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
           <div class="help-row"><span class="keys"><kbd>R</kbd><kbd>Esc</kbd></span><span>Reset · pause</span></div>
         </div>
-        <div class="help-mini"><kbd>C</kbd> Kamera · <kbd>M</kbd> Suara · <kbd>Esc</kbd> Pause</div>
+        <div class="help-mini"><kbd>C</kbd> Kamera · <kbd>G</kbd> Garage · <kbd>M</kbd> Suara · <kbd>Esc</kbd> Pause</div>
       </div>
 
       <div class="minimap-wrap">
@@ -135,10 +137,14 @@
             <div class="mode-row">
               <span class="mode-label">MOBIL</span>
               <div class="seg-group" id="pause-car-group">
-                <button type="button" class="seg" data-car="jdm" title="JDM Drift Coupe">1</button>
-                <button type="button" class="seg on" data-car="hypercar" title="Modern Hypercar">2</button>
-                <button type="button" class="seg" data-car="muscle" title="Classic Muscle">3</button>
-                <button type="button" class="seg" data-car="rally" title="Rally Hatch">4</button>
+                <button type="button" class="seg on" data-car="silver-lightning" title="Silver Lightning">1</button>
+                <button type="button" class="seg" data-car="c63-dtm" title="C 63 AMG DTM">2</button>
+                <button type="button" class="seg" data-car="amg-gt3" title="AMG GT3">3</button>
+                <button type="button" class="seg" data-car="amg-gt-black-series" title="AMG GT Black Series">4</button>
+                <button type="button" class="seg" data-car="w17" title="Mercedes W17">5</button>
+                <button type="button" class="seg" data-car="slk55" title="SLK 55 AMG">6</button>
+                <button type="button" class="seg" data-car="old-rusty" title="Old Rusty">7</button>
+                <button type="button" class="seg" data-car="stylized" title="Stylized Street">8</button>
               </div>
             </div>
             <label class="rb-row"><input type="checkbox" id="pause-rb-toggle" checked /> Rubber band (maks ±5%)</label>
@@ -155,9 +161,22 @@
       <div id="home" class="overlay hidden">
         <div class="panel home-panel">
           <h1>NEON APEX</h1>
-          <p>Balap arcade malam · 3 lap · 4 mobil</p>
+          <p>Balap arcade malam · 3 lap · 8 mobil</p>
           <button id="home-start" class="btn primary" type="button">Mulai</button>
           <p class="pause-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / panah untuk mengemudi · <kbd>Esc</kbd> untuk jeda</p>
+        </div>
+      </div>
+
+      <div id="garage" class="overlay hidden">
+        <div class="garage-panel">
+          <div class="garage-head">
+            <div>
+              <div class="garage-kicker">Garage · 8 Mobil</div>
+              <h1>Pilih Mobil</h1>
+              <p>Tekan <kbd>1</kbd>–<kbd>8</kbd>, klik kartu, atau <kbd>←</kbd><kbd>→</kbd> lalu <kbd>Enter</kbd>. Tekan <kbd>G</kbd> / <kbd>Esc</kbd> untuk menutup.</p>
+            </div>
+          </div>
+          <div class="garage-grid" id="garage-grid"></div>
         </div>
       </div>
 
