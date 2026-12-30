@@ -247,14 +247,10 @@ export class Game {
     };
     this.hud.setCarName(this.carHudLabel(this.carId));
     this.hud.setRetryHandler(() => this.restartRace());
-    this.hud.setCarType(this.carId);
     this.hud.setPauseHandlers({
       onResume: () => this.setPaused(false),
       onRestart: () => this.restartRace(),
       onHome: () => this.goHome(),
-      onCar: (id) => {
-        void this.setCarId(id);
-      },
     });
     this.applyMapAtmosphere(mapTheme(this.mapId));
     void this.setCarId(this.carId);
@@ -553,28 +549,11 @@ export class Game {
       else this.resetToCheckpoint();
       this.audio.uiClick();
     }
-    if (this.input.wasPressed('KeyG')) {
-      this.setGarageOpen(!this.garage.isOpen);
-      return;
-    }
-    if (this.garage.isOpen) {
-      if (this.input.wasPressed('Escape')) this.setGarageOpen(false);
-      if (this.input.wasPressed('ArrowLeft')) this.garage.moveFocus(-1);
-      if (this.input.wasPressed('ArrowRight')) this.garage.moveFocus(1);
-      if (this.input.wasPressed('Enter')) this.garage.selectFocused();
-      for (let i = 0; i < CAR_CONFIGS.length; i++) {
-        if (this.input.wasPressed(`Digit${i + 1}`)) void this.setCarId(CAR_CONFIGS[i].id);
-      }
-      return;
-    }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     if (this.input.wasPressed('KeyP')) {
       const next = MAP_ORDER[(MAP_ORDER.indexOf(this.mapId) + 1) % MAP_ORDER.length];
       this.setMap(next);
-    }
-    for (let i = 0; i < CAR_CONFIGS.length; i++) {
-      if (this.input.wasPressed(`Digit${i + 1}`)) void this.setCarId(CAR_CONFIGS[i].id);
     }
   }
 
@@ -597,24 +576,13 @@ export class Game {
     return config ? `${config.name} · Class ${config.class}` : id;
   }
 
-  private setGarageOpen(open: boolean) {
-    if (open) {
-      this.garage.open(this.carId);
-      this.setPaused(true);
-    } else {
-      this.garage.close();
-      this.setPaused(false);
-    }
-  }
-
-  /** Swap the GLB car visual (keys 1-8 / garage). Physics stays identical. */
+  /** Swap the GLB car visual from the pre-race garage menu. */
   async setCarId(id: string) {
     const config = (CAR_CONFIG_BY_ID as Record<string, { id: string }>)[id];
     if (!config) return;
     if (id === this.carId && this.player.visual.id === id) return;
     this.carId = id;
     this.garage.setCurrent(id);
-    this.hud.setCarType(id);
     this.hud.setCarName(this.carHudLabel(id));
     this.recreatePlayerVehicle(id);
     this.persistLobby();

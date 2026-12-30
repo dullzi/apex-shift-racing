@@ -308,8 +308,8 @@ Screenshot: `node scripts/shot-car.mjs` (5 sudut), `node scripts/cars4.mjs` (4 t
   Silver Lightning Concept, C 63 AMG DTM, AMG GT3, AMG GT Black Series, Mercedes W17, SLK 55 AMG,
   Old Rusty, Stylized Street. Semua sudah diorientasikan ke +Z, diskalakan ke panjang nyata
   (4,5–5,2 m), dan ditempel ke permukaan jalan (offset `BODY_ORIGIN_HEIGHT`).
-- Pilih lewat panel **Garage** (`G`) — klik kartu / tombol `1`–`8` / `←` `→` + `Enter`;
-  model di-cache per id dan indikator "Memuat model…" muncul saat pertama kali dimuat.
+- Pilih lewat tombol **Pilih Mobil** di menu utama (sebelum balapan) — klik kartu / tombol `1`–`8` / `←` `→` + `Enter`;
+  model di-cache per id dan indikator "Memuat model…" muncul saat pertama kali dimuat. Saat balapan berlangsung mobil tidak bisa diganti.
 - Material asli dipertahankan (tekstur + PBR), `envMapIntensity` 1.5 supaya mengkilap di lingkungan
   malam. Plane ground/shadow bawaan model di beberapa GLB disembunyikan otomatis.
 - Headlight, underglow, exhaust, lampu rem tetap tersambung; fisika mobil tidak berubah

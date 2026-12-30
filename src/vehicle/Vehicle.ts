@@ -369,7 +369,7 @@ export class Vehicle {
       const fd = -c.aero.drag * speed;
       body.addForce({ x: linvel.x * fd, y: linvel.y * fd, z: linvel.z * fd }, true);
     }
-    const vertSpeed = fwdSpeed * (grounded ? 1 : 0.35);
+    const vertSpeed = Math.abs(fwdSpeed) * (grounded ? 1 : 0.35);
     const df = -c.aero.downforce * vertSpeed * Math.abs(vertSpeed);
     body.addForce({ x: up.x * df, y: up.y * df, z: up.z * df }, true);
 

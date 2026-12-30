@@ -204,8 +204,6 @@ export class MenuFlow {
             <div class="ctrl-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>1</kbd>–<kbd>8</kbd></span><span>Ganti mobil saat balapan</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>G</kbd></span><span>Garage · pilih mobil</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Ganti peta (4 tema)</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>

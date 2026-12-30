@@ -51,15 +51,13 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
 const WHEEL_X = 0.84;
 const WHEEL_Z = 1.32;
 const WHEEL_REST_Y = 0.36 - BODY_ORIGIN_HEIGHT;
-/** How far the wheel may visually rise into its arch before the clamp kicks in. */
-const WHEEL_COMPRESSION_LIMIT = 0.05;
-
 const _qSteer = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _up = new THREE.Vector3(0, 1, 0);
 const _wheelPos = new THREE.Vector3();
+const _wheelWorld = new THREE.Vector3();
 const _down = new THREE.Vector3();
 const _upVec = new THREE.Vector3();
 
@@ -83,13 +81,18 @@ export function updateCarVisual(
     const len = ctrl.wheelSuspensionLength(i) ?? 0.3;
     if (hard) {
       // World-space wheel centre from the suspension raycast, converted to car-local space.
-      _wheelPos.set(hard.x, hard.y, hard.z).addScaledVector(_down, len).sub(bodyPos).applyQuaternion(_qInv);
+      _wheelWorld.set(hard.x, hard.y, hard.z).addScaledVector(_down, len);
+      // On contact, never let the tyre bottom dip below the road surface.
+      const contact = ctrl.wheelContactPoint(i);
+      if (contact) {
+        const radius = vehicle.config.wheels.radius;
+        _wheelWorld.y = Math.max(_wheelWorld.y, contact.y + radius);
+      }
+      _wheelPos.copy(_wheelWorld).sub(bodyPos).applyQuaternion(_qInv);
     } else {
       // Fallback: the wheel's rest position so a missed ray never drops it inside the body.
       _wheelPos.set(i % 2 === 0 ? -WHEEL_X : WHEEL_X, WHEEL_REST_Y, i < 2 ? WHEEL_Z : -WHEEL_Z);
     }
-    // Never let the tyre climb past the wheel arch when the suspension bottoms out.
-    _wheelPos.y = Math.min(_wheelPos.y, WHEEL_REST_Y + WHEEL_COMPRESSION_LIMIT);
     _qSteer.setFromAxisAngle(_up, i < 2 ? vehicle.steerAngle : 0);
     _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
     const w = visual.wheels[i];
