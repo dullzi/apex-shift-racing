@@ -1,0 +1,35 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = [];
+page.on('pageerror', (e) => errs.push('[pageerror] ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push('[console.error] ' + m.text()); });
+await page.goto('http://127.0.0.1:5173/', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__neonApex, null, { timeout: 40000 });
+await page.waitForFunction(() => window.__neonApex.race.phase === 'racing', null, { timeout: 15000 });
+await page.waitForTimeout(300);
+await page.keyboard.down('w');
+await page.waitForTimeout(2600);
+await page.keyboard.down('a');
+await page.waitForTimeout(500);
+await page.screenshot({ path: '.scratch/46-driving.png' });
+const st = await page.evaluate(() => {
+  const g = window.__neonApex;
+  const wheels = g.carVisual.wheels;
+  return { fps: document.getElementById('hud-fps').textContent, draw: document.getElementById('diag-calls').textContent, tris: document.getElementById('diag-tris').textContent, speed: +g.vehicle.telemetry.speedKmh.toFixed(0), steer: +g.vehicle.steerAngle.toFixed(2), spin: +g.vehicle.wheelSpin[0].toFixed(1), wheelWorld: wheels[0].getWorldPosition(wheels[0].position.clone()).toArray().map((v) => +v.toFixed(1)), carPos: [g.vehicle.body.translation().x, g.vehicle.body.translation().z].map((v) => +v.toFixed(1)) };
+});
+console.log('driving:', JSON.stringify(st));
+await page.keyboard.up('a');
+await page.keyboard.down(' ');
+await page.waitForTimeout(450);
+await page.screenshot({ path: '.scratch/47-drift.png' });
+await page.keyboard.up(' ');
+await page.keyboard.up('w');
+await page.waitForTimeout(600);
+// brake lights while braking
+await page.keyboard.down('s');
+await page.waitForTimeout(250);
+await page.screenshot({ path: '.scratch/48-braking.png' });
+await page.keyboard.up('s');
+console.log('errors:', errs.length ? errs.slice(0, 6) : 'none');
+await browser.close();

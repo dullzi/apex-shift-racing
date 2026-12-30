@@ -1,1 +1,233 @@
-# game-racings
+# Neon Apex
+
+Game balap arcade 3D orisinal berbasis web (Vite + TypeScript + Three.js + Rapier).
+Semua nama, mobil, logo, dan track dibuat sendiri.
+
+**Status saat ini: Tahap 3.5 Bagian A-C — 4 tipe mobil, lingkungan kota malam, partikel asap/api, bloom, plus perbaikan bug lompat & mobil keluar lajur.**
+
+Tahap 1 (fisika mobil, kamera) dan Tahap 2 (track, checkpoint, lap, HUD) tetap utuh; fisika dan aturan lap tidak diubah.
+
+## Menjalankan
+
+```bash
+npm install
+npm run dev      # buka http://127.0.0.1:5173
+npm run build    # typecheck + bundle produksi ke dist/
+```
+
+## Kontrol
+
+| Tombol | Fungsi |
+|---|---|
+| W / ↑ | Gas |
+| S / ↓ | Rem, lalu mundur jika mobil hampir berhenti |
+| A D / ← → | Belok |
+| Space | Handbrake (memicu drift) |
+| Shift | Nitro (terisi dari drift) |
+| 1 - 4 | Ganti tipe mobil: JDM Drift Coupe → Modern Hypercar → Classic Muscle → Rally Hatch |
+| C | Ganti kamera: Chase → Kap Mesin → Dalam Kabin |
+| R | Reset ke checkpoint terakhir (atau Ulang setelah finish) |
+| Esc | Pause (waktu ikut berhenti) |
+| F3 | Tampilkan / sembunyikan panel diagnostik (GPU, draw call, permukaan tiap roda) |
+
+## Alur balapan
+
+Countdown 3-2-1-GO (mobil terkunci) → 3 lap → layar FINISH (waktu total, lap terbaik, semua lap,
+tombol **Ulang**). Esc menghentikan simulasi dan jam. Peringatan **SALAH ARAH** muncul jika mobil
+melaju berlawanan arah lebih dari 2 detik.
+
+## Isi Tahap 3 — permukaan
+
+### Data (`src/world/surfaces.ts`, satu-satunya sumber nilai)
+
+| Permukaan | Grip | Rolling | Guncangan | Label |
+|---|---|---|---|---|
+| Aspal | 1.00 | 1.0 | 0 | Aspal |
+| Beton | 0.95 | 1.0 | 0.12 (halus) | Beton |
+| Aspal basah | 0.65 | 1.1 | 0 | Basah |
+| Kerikil | 0.55 | 2.0 | 0.45 (sedang) | Kerikil |
+| Rumput | 0.45 | 2.5 | 0.6 (kuat) | Rumput |
+
+`SurfaceRegistry` memetakan handle collider Rapier → jenis permukaan; collider yang tidak
+terdaftar dianggap aspal.
+
+### Deteksi & fisika per roda (`src/vehicle/Vehicle.ts`)
+
+- Tiap fixed step, untuk setiap roda: `controller.wheelGroundObject(i)` → collider hasil raycast
+  roda → `registry.get(handle)` → permukaan. Roda di udara (`wheelIsInContact = false`) → `null`.
+- Grip permukaan dihaluskan eksponensial dengan τ = 0,1 s (`config.surface.gripResponseTime`),
+  lalu dikalikan ke friction slip tiap roda: depan `grip.front × surfaceGrip[i]`, belakang
+  `rearGrip (drift) × surfaceGrip[i]`. Kiri dan kanan bisa berbeda tanpa menyentak.
+- Hambatan gelinding: drag tambahan `rollingDecel × (rolling − 1) × (1 + v / 30)` pada massa mobil.
+  Aspal = 0 tambahan, sehingga fisika di aspal identik dengan Tahap 2.
+- Kamera bergetar sesuai kolom guncangan × kecepatan (`src/graphics/cameraRig.ts`).
+- Event `addSurfaceListener(fn)` mengirim `{ wheel, previous, current, position, speedKmh }` setiap
+  roda berganti permukaan — disiapkan untuk partikel (Tahap 6) dan audio (Tahap 7).
+- Telemetry berisi `surfaces[4]`, `surfaceGrips[4]`, `shake`, `rollingLoad`.
+
+### Penempatan di sirkuit (`src/world/track.ts`)
+
+- **Aspal basah**: s = 340–442 m, di lurusan start tepat sebelum tikungan pertama. Material lebih
+  mengkilap + pilar biru di kedua ujung + papan "BASAH" di kedua sisi.
+- **Beton**: seluruh lantai terowongan (s = 1262–1470 m), tekstur abu-abu dengan garis sambungan.
+- **Kerikil**: jalan pintas di dalam hairpin, s ≈ 1483 → 1740 m (±174 m vs ±262 m lewat hairpin).
+  Celah pembatas utama sekarang dihitung geometris (segmen yang beririsan dengan pita kerikil) dan
+  sisi jalan pintas punya dinding sendiri, jadi bukaannya selalu pas dengan mulut jalan pintas.
+  Checkpoint ke-8 dipindah ke s = 1780 m (setelah titik gabung) sehingga jalan pintas tetap
+  melewati semua checkpoint.
+- **Rumput**: tepi jalan di s = 560–730 dan 1950–2100; pembatas melebar keluar 4,5 m dengan
+  ramp halus 24 m di kedua ujung (bay), jadi tidak ada celah sudut di transisi.
+  Tanah di bawah & sekitar seluruh sirkuit adalah rumput (collider `grass`).
+
+## Cara mengetes
+
+### 1. Uji headless (tanpa browser)
+
+```bash
+npm test            # simtest + tracktest + surfacetest
+npm run simtest     # fisika mobil di aspal (Tahap 1, angka harus sama dengan Tahap 2)
+npm run tracktest   # logika lap + autopilot 3 lap + reset semua checkpoint
+npm run surfacetest # jarak rem dari 100 km/jam & grip di tiap permukaan
+```
+
+Hasil acuan `npm run surfacetest`:
+
+```
+surface   | 0-100 km/h | brake 100->0 dist              | brake time | speed after 12s throttle
+Aspal     | 3.70s      | 7.7 m  (from 100 km/h)         | 0.67s      | 215 km/h
+Beton     | 3.70s      | 8.1 m  (from 100 km/h)         | 0.67s      | 215 km/h
+Basah     | 3.73s      | 11.8 m (from 100 km/h)         | 0.95s      | 213 km/h
+Kerikil   | 4.20s      | 13.5 m (from 100 km/h)         | 1.03s      | 189 km/h
+Rumput    | 4.50s      | 16.0 m (from 100 km/h)         | 1.25s      | 176 km/h
+
+coasting from 100 km/h for 3 s (no throttle/brake):
+  Aspal 100 -> 93 | Beton 100 -> 93 | Basah 100 -> 91 | Kerikil 100 -> 81 | Rumput 100 -> 76 km/h
+
+split (grass left, asphalt right): surfaces=[asphalt, grass, asphalt, grass],
+  grips=[1.00, 0.45, 1.00, 0.45], yawRate<=0 deg/s, minUp=1.000  (tidak berputar sendiri)
+```
+
+Jarak rem basah **11,8 m vs 7,7 m di aspal (+53%)**. Di rumput mobil melambat nyata
+(coasting 100 → 76 km/jam dalam 3 dtk; top speed 12 dtk turun dari 215 ke 176 km/jam).
+
+`npm run simtest` tetap sama dengan Tahap 2 (0–100 3,68 dtk, top 244 km/jam, drift tidak berubah) —
+fisika aspal tidak tersentuh. `npm run tracktest` autopilot: lap 1:15.55 / 1:09.40 / 1:09.08
+(sebelumnya 1:14.17 / 1:08.60 / 1:08.93; selisih karena autopilot tidak mengerem lebih awal di
+zona basah dan melewati beton bercakupan 0,95), tanpa sentuhan pembatas.
+
+### 2. Uji di browser (`npm run dev`)
+
+1. **Panel F3** — baris `SURF` menampilkan permukaan + grip tiap roda, mis. `FL Basah 0.65 FR Basah 0.65`.
+2. **Basah** — masuk zona basah (pilar biru + papan BASAH) lalu rem dari 100 km/jam; jarak berhenti
+   jelas lebih panjang dan setir terasa lebih licin.
+3. **Beton** — di terowongan panel berubah jadi `Beton 0.95` dan kamera bergetar halus.
+4. **Rumput** — di tepi rumput (s 560–730 / 1950–2100) lewati bibir jalan; `Rumput 0.45`, kamera
+   bergetar, laju melambat.
+5. **Kerikil** — setelah checkpoint 7, potong lewat jalan kerikil di dalam hairpin; panel `Kerikil
+   0.55`, lalu gabung kembali ke jalan dan lewati checkpoint 8 di s = 1780 → lap tetap sah.
+6. **Kiri/kanan beda** — jalan dengan setengah roda di rumput dan setengah di aspal; mobil
+   tertarik ringan ke sisi bercakupan tinggi, tidak berputar.
+
+### 3. Uji otomatis browser (opsional, butuh Chrome lokal)
+
+- `npx tsx scripts/barriertest.ts` — sweep 848 tabrakan (42 lokasi x 8 arah x 42 m/s) memastikan
+  mobil tidak bisa menembus/keluar pembatas di titik mana pun (hasil: 0 lolos).
+- `node scripts/cars4.mjs` — foto ke-4 tipe mobil (3/4 belakang + samping) ke `.scratch/`.
+
+- `node scripts/smoke-race.mjs` — alur balapan Tahap 2 (countdown, pause, reset, checkpoint, hasil).
+- `node scripts/smoke-surface.mjs` — teleport ke basah / terowongan / rumput / kerikil dan cek
+  telemetry + panel F3, screenshot ke `.scratch/`.
+- `node scripts/fps-res.mjs`, `node scripts/fps-measure.mjs` — FPS & diagnostik.
+
+## Tahap 3.5 — model mobil, lingkungan, partikel
+
+Fisika (`src/vehicle/*`), checkpoint, dan aturan lap tidak berubah; semua perubahan ada di lapisan
+tampilan (`src/graphics/*`, `src/world/environment.ts`, `src/ui/hud.ts`).
+
+### A. 4 tipe mobil (`src/graphics/carModels.ts`)
+
+| Tombol | Tipe | Catatan |
+|---|---|---|
+| 1 | JDM Drift Coupe | body lebar, sayap GT tinggi, 4 lampu bulat, knalpot kanon kanan |
+| 2 | Modern Hypercar | wedge sangat rendah, intake samping, kanopi tetes air, 2 knalpot tengah |
+| 3 | Classic Muscle | panjang, haunch lebar, scoop kap mesin, knalpot ganda |
+| 4 | Rally Hatch | hatchback tinggi, roof scoop, light pod 4 lampu, sayap atap |
+
+- Semua memakai tangga roda fisika yang sama (radius 0,36 m; x ±0,84; z ±1,32), jadi tidak ada
+  yang mengubah fisika. Berganti mobil hanya menukar mesh (`Game.setCarType`), seketika itu juga.
+- Bodi di-loft dari stasiun penampang superellipse; kanopi kaca ter-loft; wheel arch, skirt neon,
+  splitter, diffuser, sayap, spion, knalpot. Material cat `MeshPhysicalMaterial` clearcoat.
+- Roda: ban lathe + velg jari-jari (digabung 1 mesh) + cakram + kaliper; posisi tiap roda dihitung
+  dari raycast suspensi ke ruang lokal mobil — roda tidak menembus bodi dan selalu menempel.
+- Lampu: LED depan + `SpotLight` menerangi jalan, bar lampu rem yang menyala saat mengerem /
+  deselerasi > 4 m/s², underglow neon.
+- Catatan jujur: model `.glb` CC0 tidak diunduh — geometri prosedural halus.
+
+### B. Lingkungan kota malam (`src/world/environment.ts`)
+
+- **Aspal basah PBR**: tekstur 512x1024 (butiran, bekas ban, garis tepi solid, garis putus tengah)
+  + peta kekasaran dengan genangan; zona basah memakai metalness/refleksi lebih tinggi.
+- **Kerb merah-putih** di kedua tepi jalan (satu kotak per 1,3 m).
+- **Guardrail** logam dua batang di garis pembatas + ratusan tiang (instanced) + **rambu chevron**
+  di sisi luar tikungan.
+- **Lampu jalan** 7,6 m dengan kepala lampu menyala di kedua sisi, tiap 44 m; 4 `PointLight`
+  hangat selalu dipindah ke lampu terdekat mobil.
+- **Gedung berjendela menyala**: tekstur jendela prosedural (jendela hangat & kebiruan acak),
+  3 varian digabung jadi 3 draw call untuk gedung tepi jalan (`MeshLambertMaterial` + emissive)
+  dan 3 draw call untuk skyline jauh (unlit). Sebagian gedung punya **billboard neon**.
+- **Overpass** (2 jembatan) di atas lurusan start, lengkap dengan pagar, pilar, dan papan hijau.
+- **Environment map malam** prosedural (gradasi langit + glow horizon + titik lampu) menggantikan
+  `RoomEnvironment` yang putih, jadi refleksi di aspal basah terlihat sebagai lampu kota.
+- **Bloom** `UnrealBloomPass` (strength 0,34 · radius 0,42 · threshold 0,95) dirender pada 60%
+  resolusi lewat `EffectComposer` + `OutputPass`; emissive neon, lampu, dan lampu rem ikut berpendar.
+
+### C. Partikel (`src/graphics/effects.ts`)
+
+- **Asap ban** dari titik kontak kedua roda belakang saat drift / selip tinggi / rem keras;
+  warnanya ikut permukaan (asap abu kebiruan di aspal, debu coklat di kerikil, hijau di rumput).
+- **Bekas ban** (instanced, 360 segmen) di aspal saat roda belakang selip.
+- **Api nitro** dari posisi knalpot tiap mobil (`visual.exhausts`) saat Shift ditekan — biru-putih
+  ke oranye, additive blending.
+- Keduanya memakai shader `Points` kustom (satu draw call per sistem) dengan tekstur radial lembut.
+
+### Perbaikan bug
+
+- **Mobil loncat di garis start / tengah balapan** — penyebab sebenarnya: sensor checkpoint berupa
+  collider Rapier, dan raycast roda `DynamicRayCastVehicleController` menganggap sensor itu sebagai
+  tanah, sehingga suspensi mendorong mobil ke atas (terukur sampai y = 2,7 m pada 43 km/jam).
+  Checkpoint sekarang murni geometris (`createCheckpoints(track).crossing(prev, next)` — bidang
+  gerbang + batas lebar), tanpa collider apa pun.
+- **Mobil bisa keluar dari lajur balap** — tiga sumber: (1) celah pembatas hairpin salah sisi
+  (di luar, bukan di dalam) selebar 34 m; (2) transisi bahu rumput membuat lompatan garis pembatas
+  setinggi 4,5 m yang meninggalkan celah sudut; (3) jalan kerikil tanpa dinding. Sekarang celah
+  utama dihitung dari geometri jalan pintas, dinding kerikil menutup sampai bertemu pembatas utama,
+  dan bay rumput memakai ramp halus. Ditambah jaring pengaman: bila mobil tetap terlempar keluar
+  > 1 detik, mobil otomatis dikembalikan ke checkpoint terakhir dengan pemberitahuan
+  "Kembali ke lintasan". Sweep `scripts/barriertest.ts`: 848 tabrakan, 0 lolos.
+
+Screenshot: `node scripts/shot-car.mjs` (5 sudut), `node scripts/cars4.mjs` (4 tipe mobil) dan
+`node scripts/smoke-car.mjs` / `smoke-drift.mjs` (berkendara).
+
+## Isi Tahap 1 & 2 (ringkas)
+
+- `src/vehicle/config.ts` — semua parameter fisika; `src/vehicle/Vehicle.ts` — wrapper
+  `DynamicRayCastVehicleController` (steering peka kecepatan, drift handbrake + yaw assist,
+  downforce/drag, anti-terbalik, nitro, telemetri).
+- `src/world/track.ts` — sirkuit 2.528 m dari `CatmullRomCurve3`: lurusan start ±450 m, lompatan
+  crest 1,7 m, S-chicane, terowongan 208 m, hairpin R≈36 m, tikungan kiri kompleks, 4 slot grid,
+  pembatas box collider, garis finish. `TrackData.samples` (s, pos, tangent, right, curvature) +
+  `sampleAtDistance`/`progressAt`/`nearestSampleIndex` siap untuk AI Tahap 4.
+- `src/world/checkpoints.ts` — 12 sensor collider; `src/core/raceState.ts` — fase, timer, urutan
+  checkpoint (tidak bisa curang), salah arah; `src/ui/hud.ts` — lap/waktu/lap terbaik, speedometer,
+  minimap, countdown, banner SALAH ARAH, layar hasil.
+- `src/graphics/carMesh.ts`, `src/graphics/cameraRig.ts` — mobil prosedural PBR, 3 mode kamera, FOV nitro.
+
+## Catatan teknis & batasan
+
+- `DynamicRayCastVehicleController` (Rapier 0.21): `controller.setIndexForwardAxis = 2` (setter),
+  axle semua roda `(-1, 0, 0)`; `resetForces`/`resetTorques` tiap langkah sebelum downforce/drag.
+- Pixel ratio dibatasi 1,5. Setelah lingkungan + bloom: 126 draw call / 56 rb triangle pada
+  1920×1080; terukur 46–56 FPS di Chrome headless (AMD Radeon Graphics, D3D11) ketika mesin juga
+  menjalankan jendela Chrome lain — belum diukur ulang di mesin yang sepi.
+- Belum ada: AI lawan (Tahap 4), menu/garage/save (Tahap 5), SSR/SSAO/motion blur/probe (sisa
+  Tahap 6), audio (Tahap 7).

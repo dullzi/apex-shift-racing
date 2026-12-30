@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import type { Vehicle } from '../vehicle/Vehicle';
+import { buildCarModel, CAR_MODELS, type CarType } from './carModels';
+
+export interface CarVisual {
+  type: CarType;
+  group: THREE.Group;
+  wheels: THREE.Group[];
+  brakeLightMat: THREE.MeshStandardMaterial;
+  headLightMat: THREE.MeshStandardMaterial;
+  headlight: THREE.SpotLight;
+  underglow: THREE.PointLight;
+  /** Exhaust tip positions in car-local (physics body) coordinates. */
+  exhausts: THREE.Vector3[];
+}
+
+export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
+  const group = new THREE.Group();
+  const model = buildCarModel(type, paintColor);
+  group.add(model.body);
+  for (const w of model.wheels) group.add(w);
+
+  // Headlight beam (spotlights the road ahead)
+  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  headlight.position.set(0, 0.02, 1.95);
+  headlight.target.position.set(0, -1.1, 22);
+  group.add(headlight);
+  group.add(headlight.target);
+
+  // Neon underglow (light only)
+  const underglow = new THREE.PointLight(0x38e8ff, 7, 6.5, 2);
+  underglow.position.set(0, -0.3, 0);
+  group.add(underglow);
+
+  return {
+    type,
+    group,
+    wheels: model.wheels,
+    brakeLightMat: model.brakeLightMat,
+    headLightMat: model.headLightMat,
+    headlight,
+    underglow,
+    exhausts: model.exhausts,
+  };
+}
+
+const _qSteer = new THREE.Quaternion();
+const _qSpin = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
+const _xAxis = new THREE.Vector3(1, 0, 0);
+const _up = new THREE.Vector3(0, 1, 0);
+const _wheelPos = new THREE.Vector3();
+const _down = new THREE.Vector3();
+const _upVec = new THREE.Vector3();
+
+export function updateCarVisual(
+  visual: CarVisual,
+  vehicle: Vehicle,
+  bodyPos: THREE.Vector3,
+  bodyQuat: THREE.Quaternion,
+  braking: boolean,
+) {
+  visual.group.position.copy(bodyPos);
+  visual.group.quaternion.copy(bodyQuat);
+  _qInv.copy(bodyQuat).invert();
+
+  _upVec.set(0, 1, 0).applyQuaternion(bodyQuat);
+  _down.copy(_upVec).multiplyScalar(-1);
+
+  const ctrl = vehicle.controller;
+  for (let i = 0; i < 4; i++) {
+    const hard = ctrl.wheelHardPoint(i);
+    const len = ctrl.wheelSuspensionLength(i) ?? 0.3;
+    if (hard) {
+      // World-space wheel centre from the suspension raycast, converted to car-local space.
+      _wheelPos.set(hard.x, hard.y, hard.z).addScaledVector(_down, len).sub(bodyPos).applyQuaternion(_qInv);
+    } else {
+      _wheelPos.set(0, -0.36, 0);
+    }
+    _qSteer.setFromAxisAngle(_up, i < 2 ? vehicle.steerAngle : 0);
+    _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
+    const w = visual.wheels[i];
+    w.position.copy(_wheelPos);
+    // The group already carries the body rotation, so the wheel only adds steer * spin.
+    w.quaternion.copy(_qSteer).multiply(_qSpin);
+  }
+
+  visual.brakeLightMat.emissiveIntensity = braking ? 6.5 : 1.4;
+  visual.headLightMat.emissiveIntensity = 3.6 + (vehicle.telemetry.nitroActive ? 2.2 : 0);
+}
+
+export function disposeCarMesh(visual: CarVisual) {
+  visual.group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[];
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat.dispose();
+    }
+  });
+}
+
+export function carLabel(type: CarType): string {
+  return CAR_MODELS[type].label;
+}

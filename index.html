@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Neon Apex — Tahap 2</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div class="top-left">
+        <div class="chip" id="hud-car">Mobil · Modern Hypercar</div>
+        <div class="chip" id="hud-camera">Kamera · Chase</div>
+        <div class="chip" id="hud-fps">-- FPS</div>
+        <div class="diag" id="hud-diag">
+          <div class="diag-row"><span class="diag-key">GPU</span><span class="diag-val" id="diag-gpu">—</span></div>
+          <div class="diag-row">
+            <span class="diag-key">DRAW</span><span class="diag-val" id="diag-calls">0</span>
+            <span class="diag-key">TRI</span><span class="diag-val" id="diag-tris">0</span>
+          </div>
+          <div class="diag-row">
+            <span class="diag-key">BUF</span><span class="diag-val" id="diag-buf">—</span>
+            <span class="diag-key">SCALE</span><span class="diag-val" id="diag-scale">1.0</span>
+          </div>
+          <div class="diag-row">
+            <span class="diag-key">SURF</span><span class="diag-val" id="diag-surface">—</span>
+          </div>
+          <div class="diag-hint">F3 · sembunyikan diagnostik</div>
+        </div>
+      </div>
+
+      <div class="race-bar">
+        <div class="race-cell"><span class="rc-label">LAP</span><b id="hud-lap">1/3</b></div>
+        <div class="race-cell"><span class="rc-label">TOTAL</span><b id="hud-total">00:00.000</b></div>
+        <div class="race-cell"><span class="rc-label">WAKTU LAP</span><b id="hud-laptime">00:00.000</b></div>
+        <div class="race-cell"><span class="rc-label">LAP TERBAIK</span><b id="hud-best">--:--.---</b></div>
+      </div>
+
+      <div class="top-right help">
+        <div class="help-title">Kontrol</div>
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Gas · Belok · Rem</div>
+        <div><kbd>Space</kbd> Handbrake / drift</div>
+        <div><kbd>Shift</kbd> Nitro</div>
+        <div><kbd>C</kbd> Ganti kamera · <kbd>1</kbd>–<kbd>4</kbd> Ganti mobil</div>
+        <div><kbd>R</kbd> Reset ke checkpoint</div>
+        <div><kbd>Esc</kbd> Pause</div>
+      </div>
+
+      <div class="minimap-wrap">
+        <canvas id="minimap" width="360" height="360"></canvas>
+      </div>
+
+      <div id="drift-badge">DRIFT</div>
+      <div id="center-msg" class="center-msg"></div>
+      <div id="wrong-way" class="wrong-way hidden">SALAH ARAH</div>
+      <div id="notice" class="notice hidden"></div>
+
+      <div class="dash">
+        <div class="speed-block">
+          <span id="hud-speed">0</span>
+          <span class="speed-unit">km/jam</span>
+        </div>
+        <div class="meter-row">
+          <div class="meter-label">RPM</div>
+          <div class="meter"><div id="hud-rpm" class="meter-fill rpm"></div></div>
+          <div id="hud-gear" class="gear">1</div>
+        </div>
+        <div class="meter-row">
+          <div class="meter-label">NITRO</div>
+          <div class="meter"><div id="hud-nitro" class="meter-fill nitro"></div></div>
+          <div class="nitro-tag">SHIFT</div>
+        </div>
+      </div>
+
+      <div id="pause" class="overlay hidden">
+        <div class="panel">
+          <h1>JEDA</h1>
+          <p>Tekan <kbd>Esc</kbd> untuk lanjut · <kbd>R</kbd> untuk reset ke checkpoint terakhir</p>
+        </div>
+      </div>
+
+      <div id="results" class="overlay hidden">
+        <div class="panel results-panel">
+          <h1>FINISH</h1>
+          <div class="result-row"><span>Waktu total</span><b id="res-total">00:00.000</b></div>
+          <div class="result-row"><span>Lap terbaik</span><b id="res-best">--:--.---</b></div>
+          <div class="result-row"><span>Semua lap</span><b id="res-laps">—</b></div>
+          <button id="res-retry" class="btn" type="button">Ulang</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
