@@ -149,6 +149,7 @@ export class Hud {
   private nitro = el('hud-nitro');
   private nitroTag = document.querySelector('.nitro-tag') as HTMLElement;
   private hudRoot = el('hud');
+  private soundChip = el('hud-sound');
   private camera = el('hud-camera');
   private carName = el('hud-car');
   private fps = el('hud-fps');
@@ -369,6 +370,11 @@ export class Hud {
 
   setPaused(paused: boolean) {
     this.pause.classList.toggle('hidden', !paused);
+  }
+
+  setMuted(muted: boolean) {
+    this.soundChip.textContent = muted ? 'Suara · Bisu' : 'Suara · On';
+    this.soundChip.classList.toggle('muted', muted);
   }
 
   setGpu(name: string) {
