@@ -133,6 +133,7 @@ export class Game {
     this.effects = new DriveEffects(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
+    this.scene.add(this.cameraRig.camera);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
@@ -140,7 +141,7 @@ export class Game {
     this.composer.addPass(new OutputPass());
     this.hud = new Hud(this.track);
     this.hud.setGpu(gpuName);
-    this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode]);
+    this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
     this.hud.setCarName(carLabel(this.carType));
     this.hud.setRetryHandler(() => this.restartRace());
 
@@ -215,7 +216,7 @@ export class Game {
   private handleHotkeys() {
     if (this.input.wasPressed('KeyC')) {
       this.cameraRig.cycle();
-      this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode]);
+      this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
     }
     if (this.input.wasPressed('KeyR')) {
       if (this.race.finished) this.restartRace();
@@ -344,6 +345,10 @@ ${parts[2]}   ${parts[3]}`;
     else if (decel < 2.5) this.brakeLightsOn = false;
     const brakeLights = this.brakeLightsOn;
     updateCarVisual(this.carVisual, this.vehicle, this.renderPos, this.renderQuat, brakeLights);
+    this.carVisual.group.visible = this.cameraRig.mode !== 'cockpit';
+    const nos = this.vehicle.telemetry.nitroActive;
+    this.carVisual.underglow.intensity = nos ? 16 : 7;
+    this.carVisual.underglow.color.setHex(nos ? 0xff9a3c : 0x38e8ff);
     this.effects.update(dt, this.vehicle, this.renderPos, this.renderQuat, this.carVisual, brakeLights);
     this.cameraRig.update(dt, this.vehicle);
     this.hud.update(this.vehicle.telemetry);

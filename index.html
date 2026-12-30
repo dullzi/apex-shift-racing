@@ -10,46 +10,57 @@
     <canvas id="game"></canvas>
 
     <div id="hud">
+      <div id="nitro-fx"></div>
       <div class="top-left">
-        <div class="chip" id="hud-car">Mobil · Modern Hypercar</div>
-        <div class="chip" id="hud-camera">Kamera · Chase</div>
-        <div class="chip" id="hud-fps">-- FPS</div>
-        <div class="diag" id="hud-diag">
-          <div class="diag-row"><span class="diag-key">GPU</span><span class="diag-val" id="diag-gpu">—</span></div>
-          <div class="diag-row">
+        <div class="meta-panel">
+          <div class="meta-row">
+            <span class="meta-key">Mobil</span>
+            <span class="meta-val" id="hud-car">Modern Hypercar</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-key">Kamera</span>
+            <span class="meta-val camera" id="hud-camera">Chase</span>
+          </div>
+        </div>
+        <div class="meta-badges">
+          <span class="chip" id="hud-fps">-- FPS</span>
+        </div>
+        <div class="diag hidden" id="hud-diag">
+          <div class="diag-grid">
+            <span class="diag-key">GPU</span><span class="diag-val wide" id="diag-gpu">—</span>
             <span class="diag-key">DRAW</span><span class="diag-val" id="diag-calls">0</span>
             <span class="diag-key">TRI</span><span class="diag-val" id="diag-tris">0</span>
-          </div>
-          <div class="diag-row">
             <span class="diag-key">BUF</span><span class="diag-val" id="diag-buf">—</span>
             <span class="diag-key">SCALE</span><span class="diag-val" id="diag-scale">1.0</span>
-          </div>
-          <div class="diag-row">
-            <span class="diag-key">SURF</span><span class="diag-val" id="diag-surface">—</span>
+            <span class="diag-key">SURF</span><span class="diag-val wide" id="diag-surface">—</span>
           </div>
           <div class="diag-hint">F3 · sembunyikan diagnostik</div>
         </div>
       </div>
 
       <div class="race-bar">
-        <div class="race-cell"><span class="rc-label">LAP</span><b id="hud-lap">1/3</b></div>
+        <div class="race-cell lap"><span class="rc-label">LAP</span><b id="hud-lap">1/3</b></div>
         <div class="race-cell"><span class="rc-label">TOTAL</span><b id="hud-total">00:00.000</b></div>
         <div class="race-cell"><span class="rc-label">WAKTU LAP</span><b id="hud-laptime">00:00.000</b></div>
         <div class="race-cell"><span class="rc-label">LAP TERBAIK</span><b id="hud-best">--:--.---</b></div>
       </div>
 
-      <div class="top-right help">
+      <div class="help">
         <div class="help-title">Kontrol</div>
-        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Gas · Belok · Rem</div>
-        <div><kbd>Space</kbd> Handbrake / drift</div>
-        <div><kbd>Shift</kbd> Nitro</div>
-        <div><kbd>C</kbd> Ganti kamera · <kbd>1</kbd>–<kbd>4</kbd> Ganti mobil</div>
-        <div><kbd>R</kbd> Reset ke checkpoint</div>
-        <div><kbd>Esc</kbd> Pause</div>
+        <div class="help-rows">
+          <div class="help-row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gas · belok · rem</span></div>
+          <div class="help-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
+          <div class="help-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
+          <div class="help-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera</span></div>
+          <div class="help-row"><span class="keys"><kbd>1</kbd>–<kbd>4</kbd></span><span>Ganti mobil</span></div>
+          <div class="help-row"><span class="keys"><kbd>R</kbd><kbd>Esc</kbd></span><span>Reset · pause</span></div>
+        </div>
+        <div class="help-mini"><kbd>C</kbd> Ganti kamera · <kbd>Esc</kbd> Pause</div>
       </div>
 
       <div class="minimap-wrap">
         <canvas id="minimap" width="360" height="360"></canvas>
+        <span class="minimap-tag">Peta</span>
       </div>
 
       <div id="drift-badge">DRIFT</div>
@@ -58,14 +69,19 @@
       <div id="notice" class="notice hidden"></div>
 
       <div class="dash">
-        <div class="speed-block">
-          <span id="hud-speed">0</span>
-          <span class="speed-unit">km/jam</span>
+        <div class="speed-row">
+          <div class="speed-block">
+            <span id="hud-speed">0</span>
+            <span class="speed-unit">km/jam</span>
+          </div>
+          <div class="gear-wrap">
+            <span class="gear-label">GIGI</span>
+            <span id="hud-gear" class="gear">1</span>
+          </div>
         </div>
         <div class="meter-row">
           <div class="meter-label">RPM</div>
           <div class="meter"><div id="hud-rpm" class="meter-fill rpm"></div></div>
-          <div id="hud-gear" class="gear">1</div>
         </div>
         <div class="meter-row">
           <div class="meter-label">NITRO</div>

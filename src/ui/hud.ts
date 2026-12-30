@@ -108,6 +108,8 @@ export class Hud {
   private rpm = el('hud-rpm');
   private gear = el('hud-gear');
   private nitro = el('hud-nitro');
+  private nitroTag = document.querySelector('.nitro-tag') as HTMLElement;
+  private hudRoot = el('hud');
   private camera = el('hud-camera');
   private carName = el('hud-car');
   private fps = el('hud-fps');
@@ -166,6 +168,8 @@ export class Hud {
 
     if (t.nitroActive !== this.lastNitroActive) {
       this.nitro.classList.toggle('active', t.nitroActive);
+      this.hudRoot.classList.toggle('nitro-on', t.nitroActive);
+      this.nitroTag.textContent = t.nitroActive ? 'NOS' : 'SHIFT';
       this.lastNitroActive = t.nitroActive;
     }
 
@@ -221,12 +225,13 @@ export class Hud {
     this.noticeTimer = window.setTimeout(() => this.notice.classList.add('hidden'), ms);
   }
 
-  setCamera(label: string) {
-    this.camera.textContent = `Kamera · ${label}`;
+  setCamera(label: string, mode: string) {
+    this.camera.textContent = label;
+    el('hud').classList.toggle('mode-cockpit', mode === 'cockpit');
   }
 
   setCarName(label: string) {
-    this.carName.textContent = `Mobil · ${label}`;
+    this.carName.textContent = label;
   }
 
   setFps(fps: number) {
