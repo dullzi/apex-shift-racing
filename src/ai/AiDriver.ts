@@ -34,6 +34,59 @@ const STYLE: Record<AiStyle, StyleTuning> = {
   cautious: { pace: 0.94, cornerGrip: 0.93, brakeUse: 0.24, mistakeRate: 0.02, shortcutChance: 0, lookaheadBase: 9.5, lookaheadPerSpeed: 0.45 },
 };
 
+/** How eagerly each style uses drift and nitro (multiplier on chance / thresholds). */
+const STYLE_BOOST: Record<AiStyle, { drift: number; nitro: number }> = {
+  aggressive: { drift: 1.15, nitro: 0.9 },
+  stable: { drift: 1.0, nitro: 1.0 },
+  cautious: { drift: 0.6, nitro: 1.25 },
+};
+
+interface NitroTuning {
+  enabled: boolean;
+  startTank: number;
+  stopTank: number;
+  straightDist: number;
+  maxCurvature: number;
+  minSpeed: number;
+}
+
+interface DifficultyTuning {
+  nitro: NitroTuning;
+  /** Chance to handbrake into a suitable corner (0 = never drift). */
+  driftChance: number;
+  driftMinCurvature: number;
+  driftMinSpeed: number;
+  driftMaxSpeed: number;
+  handbrakeTime: number;
+}
+
+const DIFFICULTY_TUNING: Record<Difficulty, DifficultyTuning> = {
+  easy: {
+    nitro: { enabled: false, startTank: 1.1, stopTank: 0, straightDist: 30, maxCurvature: 0.004, minSpeed: 40 },
+    driftChance: 0,
+    driftMinCurvature: 0.03,
+    driftMinSpeed: 16,
+    driftMaxSpeed: 0,
+    handbrakeTime: 0,
+  },
+  normal: {
+    nitro: { enabled: true, startTank: 0.5, stopTank: 0.15, straightDist: 22, maxCurvature: 0.008, minSpeed: 26 },
+    driftChance: 0.45,
+    driftMinCurvature: 0.014,
+    driftMinSpeed: 15,
+    driftMaxSpeed: 36,
+    handbrakeTime: 0.18,
+  },
+  hard: {
+    nitro: { enabled: true, startTank: 0.22, stopTank: 0.02, straightDist: 20, maxCurvature: 0.01, minSpeed: 18 },
+    driftChance: 0.45,
+    driftMinCurvature: 0.014,
+    driftMinSpeed: 13,
+    driftMaxSpeed: 35,
+    handbrakeTime: 0.22,
+  },
+};
+
 /** Arcade lateral grip used as the cornering-speed reference (m/s^2 at grip = 1). */
 const BASE_LAT_ACCEL = 12.5;
 const TOP_SPEED = 76;
@@ -110,6 +163,16 @@ export class AiDriver {
   private lastProgressS = 0;
   private lastIndex = 0;
 
+  private handbrakeTimer = 0;
+  private driftCooldown = 0;
+  private lastDriftRollS = -100;
+  private nitroEngaged = false;
+
+  nitroUses = 0;
+  driftUses = 0;
+  nitroTime = 0;
+  driftTime = 0;
+
   constructor(
     vehicle: Vehicle,
     track: TrackData,
@@ -157,6 +220,10 @@ export class AiDriver {
     this.shortcutTake = false;
     this.lastProgressS = 0;
     this.lastIndex = 0;
+    this.handbrakeTimer = 0;
+    this.driftCooldown = 0;
+    this.lastDriftRollS = -100;
+    this.nitroEngaged = false;
   }
 
   /** Rebuild the racing line (inside of corners) and the corner/brake speed profile. */
@@ -405,10 +472,65 @@ export class AiDriver {
     input.brake = clamp(brake, 0, 1);
     input.steer = steer;
 
-    // Keep speed below the corner limit with nitro only when calm and straight.
-    if (vehicle.nitro > 0.4 && Math.abs(steer) < 0.12 && targetSpeed > speed + 3 && this.mistakeType === 'none') {
-      input.nitro = true;
+    // --- Drift + nitro (difficulty-tuned) --------------------------------
+    const tuning = DIFFICULTY_TUNING[this.difficulty];
+
+    this.driftCooldown = Math.max(0, this.driftCooldown - dt);
+    if (this.handbrakeTimer > 0) {
+      this.handbrakeTimer -= dt;
+      if (vehicle.telemetry.slipAngle > 0.42 || speed < 10) this.handbrakeTimer = 0;
+      else {
+        input.handbrake = true;
+        this.driftTime += dt;
+      }
+      if (this.handbrakeTimer <= 0) this.driftCooldown = 0.45;
     }
+    if (
+      this.handbrakeTimer <= 0 &&
+      this.driftCooldown <= 0 &&
+      !vehicle.telemetry.sliding &&
+      tuning.driftChance > 0 &&
+      this.mistakeType === 'none' &&
+      speed >= tuning.driftMinSpeed &&
+      speed <= tuning.driftMaxSpeed &&
+      speed <= this.allowed[prog.index] * 1.3 &&
+      Math.abs(steer) > 0.12 &&
+      wrapS(track, prog.s - this.lastDriftRollS) > 14
+    ) {
+      const hoodCurv = this.maxCurvatureAhead(prog.index, 7);
+      if (hoodCurv >= tuning.driftMinCurvature) {
+        this.lastDriftRollS = prog.s;
+        if (this.rng() < tuning.driftChance * STYLE_BOOST[this.style].drift) {
+          this.handbrakeTimer = tuning.handbrakeTime;
+          input.handbrake = true;
+          this.driftUses++;
+          this.driftTime += dt;
+        }
+      }
+    }
+    // Keep the throttle planted through the slide so the drift carries speed.
+    if (input.handbrake && input.throttle > 0) input.brake = 0;
+
+    const nc = tuning.nitro;
+    if (!nc.enabled || this.mistakeType !== 'none' || input.handbrake || input.throttle < 0.6 || input.brake > 0.05 || speed < nc.minSpeed) {
+      this.nitroEngaged = false;
+    } else {
+      const tank = vehicle.telemetry.nitro;
+      const maxCurv = nc.maxCurvature * STYLE_BOOST[this.style].nitro;
+      if (!this.nitroEngaged) {
+        if (tank >= nc.startTank && this.maxCurvatureAhead(prog.index, nc.straightDist) <= maxCurv && targetSpeed > speed + 1) {
+          this.nitroEngaged = true;
+          this.nitroUses++;
+        }
+      } else if (tank <= nc.stopTank || this.maxCurvatureAhead(prog.index, nc.straightDist) > maxCurv * 1.6) {
+        this.nitroEngaged = false;
+      }
+      if (this.nitroEngaged) {
+        input.nitro = true;
+        this.nitroTime += dt;
+      }
+    }
+
     void vel;
     return input;
   }
@@ -472,6 +594,22 @@ export class AiDriver {
     input.brake = clamp(brake, 0, 1);
     input.steer = steer;
     input.nitro = false;
+    input.handbrake = false;
+    this.handbrakeTimer = 0;
+    this.nitroEngaged = false;
+  }
+
+  /** Largest absolute curvature among samples a few metres ahead (for straight / corner tests). */
+  private maxCurvatureAhead(index: number, distance: number): number {
+    const { track } = this;
+    const n = track.samples.length;
+    const steps = Math.max(1, Math.round(distance / track.ds));
+    let maxCurv = 0;
+    for (let k = 1; k <= steps; k++) {
+      const c = Math.abs(track.samples[(index + k) % n].curvature);
+      if (c > maxCurv) maxCurv = c;
+    }
+    return maxCurv;
   }
 
   private nearestShortcutIndex(x: number, z: number): number {
@@ -500,6 +638,8 @@ export class AiDriver {
     this.hintIndex = -1;
     this.shortcutActive = false;
     this.mistakeType = 'none';
+    this.handbrakeTimer = 0;
+    this.nitroEngaged = false;
   }
 }
 
