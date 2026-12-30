@@ -1,7 +1,7 @@
 import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
-import type { Difficulty } from '../ai/AiDriver';
+import { CAR_CONFIGS } from '../graphics/glbCars';
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -186,15 +186,11 @@ export class Hud {
   private resSolo = el('res-solo');
   private resNote = el('res-note');
   private retryBtn = el('res-retry');
-  private modeGroup = el('mode-group');
-  private diffGroup = el('diff-group');
-  private mapGroup = el('map-group');
-  private rbToggle = el('rb-toggle') as HTMLInputElement;
-  private pauseModeGroup = el('pause-mode-group');
-  private pauseDiffGroup = el('pause-diff-group');
+  private pauseMeta = el('pause-meta');
+  private pauseCarName = el('pause-car-name');
   private pauseCarGroup = el('pause-car-group');
-  private pauseRbToggle = el('pause-rb-toggle') as HTMLInputElement;
-  private home = el('home');
+  private pauseHelp = el('pause-help');
+  private pauseControls = el('pause-controls');
   private minimap: Minimap;
 
   private lastSpeed = -1;
@@ -210,91 +206,52 @@ export class Hud {
   constructor(track: TrackData) {
     const canvas = el('minimap') as HTMLCanvasElement;
     this.minimap = new Minimap(canvas, track);
+    this.renderPauseCars();
   }
 
-  setModeHandlers(onMode: (mode: 'race' | 'timetrial') => void, onDifficulty: (d: Difficulty) => void, onRubberBand: (on: boolean) => void) {
-    this.modeGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-mode]') as HTMLButtonElement | null;
-      if (btn) onMode(btn.dataset.mode as 'race' | 'timetrial');
-    });
-    this.diffGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-diff]') as HTMLButtonElement | null;
-      if (btn) onDifficulty(btn.dataset.diff as Difficulty);
-    });
-    this.rbToggle.addEventListener('change', () => onRubberBand(this.rbToggle.checked));
-  }
-
-  setMapHandlers(onMap: (id: string) => void) {
-    this.mapGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-map]') as HTMLButtonElement | null;
-      if (btn?.dataset.map) onMap(btn.dataset.map);
-    });
-  }
-
-  setMap(id: string) {
-    for (const btn of Array.from(this.mapGroup.querySelectorAll<HTMLButtonElement>('button[data-map]'))) {
-      btn.classList.toggle('on', btn.dataset.map === id);
-    }
-  }
-
-  setRaceMode(mode: 'race' | 'timetrial', difficulty: Difficulty, rubberBand: boolean) {
-    for (const btn of Array.from(this.modeGroup.querySelectorAll<HTMLButtonElement>('button[data-mode]'))) {
-      btn.classList.toggle('on', btn.dataset.mode === mode);
-    }
-    for (const btn of Array.from(this.pauseModeGroup.querySelectorAll<HTMLButtonElement>('button[data-mode]'))) {
-      btn.classList.toggle('on', btn.dataset.mode === mode);
-    }
-    for (const btn of Array.from(this.diffGroup.querySelectorAll<HTMLButtonElement>('button[data-diff]'))) {
-      btn.classList.toggle('on', btn.dataset.diff === difficulty);
-    }
-    for (const btn of Array.from(this.pauseDiffGroup.querySelectorAll<HTMLButtonElement>('button[data-diff]'))) {
-      btn.classList.toggle('on', btn.dataset.diff === difficulty);
-    }
-    this.rbToggle.checked = rubberBand;
-    this.pauseRbToggle.checked = rubberBand;
-    this.diffGroup.classList.toggle('disabled', mode === 'timetrial');
-    this.pauseDiffGroup.classList.toggle('disabled', mode === 'timetrial');
-    this.posCell.classList.toggle('hidden', mode === 'timetrial');
+  private renderPauseCars() {
+    this.pauseCarGroup.innerHTML = CAR_CONFIGS.map(
+      (car, i) => `
+      <button type="button" class="pc-car" data-car="${car.id}" title="${car.name}">
+        <b>${i + 1}</b><span>${car.name}</span>
+      </button>`,
+    ).join('');
   }
 
   setCarType(id: string) {
     for (const btn of Array.from(this.pauseCarGroup.querySelectorAll<HTMLButtonElement>('button[data-car]'))) {
       btn.classList.toggle('on', btn.dataset.car === id);
     }
+    const car = CAR_CONFIGS.find((c) => c.id === id);
+    if (car) this.pauseCarName.textContent = car.name;
+  }
+
+  setPauseMeta(text: string) {
+    this.pauseMeta.textContent = text;
+  }
+
+  setPositionVisible(visible: boolean) {
+    this.posCell.classList.toggle('hidden', !visible);
   }
 
   setPauseHandlers(handlers: {
     onResume: () => void;
     onRestart: () => void;
     onHome: () => void;
-    onStart: () => void;
-    onMode: (mode: 'race' | 'timetrial') => void;
-    onDifficulty: (diff: Difficulty) => void;
-    onRubberBand: (on: boolean) => void;
     onCar: (id: string) => void;
   }) {
     el('pause-resume').addEventListener('click', handlers.onResume);
     el('pause-restart').addEventListener('click', handlers.onRestart);
     el('pause-home').addEventListener('click', handlers.onHome);
-    el('home-start').addEventListener('click', handlers.onStart);
-    this.pauseModeGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-mode]') as HTMLButtonElement | null;
-      if (btn) handlers.onMode(btn.dataset.mode as 'race' | 'timetrial');
-    });
-    this.pauseDiffGroup.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-diff]') as HTMLButtonElement | null;
-      if (btn) handlers.onDifficulty(btn.dataset.diff as Difficulty);
+    this.pauseHelp.addEventListener('click', () => {
+      const open = this.pauseControls.classList.toggle('hidden') === false;
+      this.pauseHelp.classList.toggle('active', open);
+      this.pauseHelp.textContent = open ? 'Tutup Kontrol' : 'Kontrol';
     });
     this.pauseCarGroup.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button[data-car]') as HTMLButtonElement | null;
       if (btn?.dataset.car) handlers.onCar(btn.dataset.car);
     });
-    this.pauseRbToggle.addEventListener('change', () => handlers.onRubberBand(this.pauseRbToggle.checked));
-  }
-
-  setHome(show: boolean) {
-    this.home.classList.toggle('hidden', !show);
-    if (show) this.pause.classList.add('hidden');
   }
 
   setResultsNote(text: string) {
@@ -445,8 +402,12 @@ export class Hud {
   }
 
   setPaused(paused: boolean) {
-    const show = paused && this.home.classList.contains('hidden');
-    this.pause.classList.toggle('hidden', !show);
+    this.pause.classList.toggle('hidden', !paused);
+    if (!paused) {
+      this.pauseControls.classList.add('hidden');
+      this.pauseHelp.classList.remove('active');
+      this.pauseHelp.textContent = 'Kontrol';
+    }
   }
 
   setMuted(muted: boolean) {

@@ -647,3 +647,103 @@
     flex-basis: 132px;
   }
 }
+
+/* --- setup (mode & difficulty before race) + controls --- */
+.menu-actions-row {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.menu-actions-row .menu-btn {
+  min-width: 260px;
+  justify-content: center;
+}
+
+.setup-layout {
+  margin-top: 26px;
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(320px, 560px);
+  gap: 18px;
+  align-items: start;
+}
+
+.setup-summary {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.setup-card {
+  margin-top: 0;
+  width: 100%;
+  padding: 20px 22px;
+}
+
+.setup-card .mode-row {
+  min-height: 36px;
+}
+
+.setup-actions {
+  margin-top: auto;
+  padding-top: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.setup-actions .menu-btn {
+  min-width: 260px;
+  justify-content: center;
+}
+
+.controls-card {
+  margin-top: 26px;
+  width: min(720px, 100%);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 28px;
+}
+
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(120, 220, 255, 0.08);
+}
+
+.ctrl-row .keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.controls-card .settings-note b {
+  color: var(--cyan);
+}
+
+@media (max-width: 1100px) {
+  .setup-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .controls-grid {
+    grid-template-columns: 1fr;
+  }
+}

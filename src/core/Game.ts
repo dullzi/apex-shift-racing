@@ -247,28 +247,16 @@ export class Game {
     };
     this.hud.setCarName(this.carHudLabel(this.carId));
     this.hud.setRetryHandler(() => this.restartRace());
-    this.hud.setModeHandlers(
-      (mode) => this.setMode(mode),
-      (diff) => this.setDifficulty(diff),
-      (on) => this.setRubberBand(on),
-    );
-    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
     this.hud.setCarType(this.carId);
     this.hud.setPauseHandlers({
       onResume: () => this.setPaused(false),
       onRestart: () => this.restartRace(),
       onHome: () => this.goHome(),
-      onStart: () => this.startRaceFromMenu(),
-      onMode: (mode) => this.setMode(mode),
-      onDifficulty: (diff) => this.setDifficulty(diff),
-      onRubberBand: (on) => this.setRubberBand(on),
       onCar: (id) => {
         void this.setCarId(id);
       },
     });
-    this.hud.setMapHandlers((id) => this.setMap(id));
     this.applyMapAtmosphere(mapTheme(this.mapId));
-    this.hud.setMap(this.mapId);
     void this.setCarId(this.carId);
 
     this.spawnAiRacers();
@@ -426,7 +414,7 @@ export class Game {
     this.mode = mode;
     if (mode === 'race') this.spawnAiRacers();
     else this.removeAiRacers();
-    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.refreshPauseMeta();
     this.persistLobby();
     if (this.screen === 'race') this.restartRace();
   }
@@ -435,7 +423,7 @@ export class Game {
     if (difficulty === this.difficulty) return;
     this.difficulty = difficulty;
     for (const r of this.racers) r.ai?.setDifficulty(difficulty);
-    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.refreshPauseMeta();
     this.hud.setResultsNote(`Kesulitan ${difficulty === 'easy' ? 'Mudah' : difficulty === 'normal' ? 'Normal' : 'Sulit'} · balapan dimulai ulang`);
     this.persistLobby();
     if (this.screen === 'race') this.restartRace();
@@ -443,8 +431,16 @@ export class Game {
 
   setRubberBand(on: boolean) {
     this.rubberBand = on;
-    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.refreshPauseMeta();
     this.persistLobby();
+  }
+
+  private refreshPauseMeta() {
+    const mode = this.mode === 'race' ? 'Balapan' : 'Time Trial';
+    const diff = this.difficulty === 'easy' ? 'Mudah' : this.difficulty === 'normal' ? 'Normal' : 'Sulit';
+    const track = mapTheme(this.mapId).label;
+    this.hud.setPauseMeta(this.mode === 'timetrial' ? `${mode} · ${track}` : `${mode} · ${diff} · ${track}`);
+    this.hud.setPositionVisible(this.mode === 'race');
   }
 
   private setPaused(paused: boolean) {
@@ -489,6 +485,7 @@ export class Game {
     document.getElementById('hud')?.classList.remove('menu-open');
     this.audio.setPaused(false);
     for (const r of this.racers) r.visual.group.visible = true;
+    this.refreshPauseMeta();
     this.restartRace();
     this.lastTime = performance.now();
   }
@@ -659,7 +656,7 @@ export class Game {
     this.city.dispose();
     this.city = createCityEnvironment(this.track, this.renderer, theme);
     this.scene.add(this.city.group);
-    this.hud.setMap(theme.id);
+    this.refreshPauseMeta();
     this.persistLobby();
     if (this.screen === 'race') this.hud.flashNotice(`Peta: ${theme.label}`);
   }

@@ -1,7 +1,7 @@
 import { CAR_CONFIGS, type CarConfig } from '../graphics/glbCars';
 import { MAP_ORDER, mapTheme } from '../world/mapThemes';
 
-export type MenuScreen = 'home' | 'cars' | 'tracks' | 'settings' | 'goodbye';
+export type MenuScreen = 'home' | 'cars' | 'tracks' | 'setup' | 'controls' | 'goodbye';
 export type RaceMode = 'race' | 'timetrial';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -89,7 +89,7 @@ export class MenuFlow {
             <button type="button" class="menu-btn primary" data-action="race"><span class="mb-key">▶</span> BALAP</button>
             <button type="button" class="menu-btn" data-action="cars"><span class="mb-key">01</span> PILIH MOBIL</button>
             <button type="button" class="menu-btn" data-action="tracks"><span class="mb-key">02</span> PILIH TREK</button>
-            <button type="button" class="menu-btn" data-action="settings"><span class="mb-key">03</span> PENGATURAN</button>
+            <button type="button" class="menu-btn" data-action="controls"><span class="mb-key">03</span> KONTROL</button>
             <button type="button" class="menu-btn ghost" data-action="quit"><span class="mb-key">✕</span> KELUAR</button>
           </nav>
           <div class="menu-hint"><kbd>↑</kbd><kbd>↓</kbd> pilih · <kbd>Enter</kbd> buka · <kbd>Esc</kbd> kembali</div>
@@ -106,6 +106,7 @@ export class MenuFlow {
             <div class="lc-divider"></div>
             <div class="lc-row"><span>Mode</span><b id="home-mode">Balapan</b></div>
             <div class="lc-row"><span>Kesulitan</span><b id="home-diff">Normal</b></div>
+            <div class="lc-row"><span>Rubber band</span><b id="home-rb">Aktif</b></div>
           </div>
         </div>
       </section>
@@ -124,7 +125,10 @@ export class MenuFlow {
             <div class="car-strip" id="car-strip"></div>
           </div>
         </div>
-        <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ganti mobil · <kbd>Enter</kbd> pakai & balap · <kbd>Esc</kbd> kembali</div>
+        <div class="menu-actions-row">
+          <button type="button" class="menu-btn primary" data-action="setup">LANJUT KE SETELAN ▶</button>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ganti mobil · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
+        </div>
       </section>
 
       <section class="menu-screen" data-screen="tracks">
@@ -137,37 +141,77 @@ export class MenuFlow {
         </div>
         <div class="track-grid" id="track-grid"></div>
         <div class="track-actions">
-          <button type="button" class="menu-btn primary" data-action="start">▶ MULAI BALAP</button>
-          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
+          <button type="button" class="menu-btn primary" data-action="setup">LANJUT KE SETELAN ▶</button>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
         </div>
       </section>
 
-      <section class="menu-screen" data-screen="settings">
+      <section class="menu-screen" data-screen="setup">
         <div class="menu-head">
           <div>
-            <div class="menu-kicker">Pengaturan Balapan</div>
-            <h1 class="menu-title small">PENGATURAN</h1>
+            <div class="menu-kicker">Siap Balap · Mode & Kesulitan</div>
+            <h1 class="menu-title small">SIAP <span>BALAP</span></h1>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
         </div>
-        <div class="menu-card settings-card">
-          <div class="mode-row">
-            <span class="mode-label">MODE</span>
-            <div class="seg-group" id="menu-mode-group">
-              <button type="button" class="seg" data-mode="race">Balapan</button>
-              <button type="button" class="seg" data-mode="timetrial">Time Trial</button>
-            </div>
+        <div class="setup-layout">
+          <div class="menu-card setup-summary">
+            <div class="lc-label">Mobil</div>
+            <div class="lc-car" id="setup-car-name">—</div>
+            <div class="lc-sub" id="setup-car-class">—</div>
+            <div class="lc-divider"></div>
+            <div class="lc-label">Trek</div>
+            <div class="lc-track" id="setup-track-name">—</div>
+            <div class="lc-sub" id="setup-track-meta">—</div>
           </div>
-          <div class="mode-row">
-            <span class="mode-label">KESULITAN</span>
-            <div class="seg-group" id="menu-diff-group">
-              <button type="button" class="seg" data-diff="easy">Mudah</button>
-              <button type="button" class="seg" data-diff="normal">Normal</button>
-              <button type="button" class="seg" data-diff="hard">Sulit</button>
+          <div class="menu-card settings-card setup-card">
+            <div class="mode-row">
+              <span class="mode-label">MODE</span>
+              <div class="seg-group" id="menu-mode-group">
+                <button type="button" class="seg" data-mode="race">Balapan</button>
+                <button type="button" class="seg" data-mode="timetrial">Time Trial</button>
+              </div>
             </div>
+            <div class="mode-row">
+              <span class="mode-label">KESULITAN</span>
+              <div class="seg-group" id="menu-diff-group">
+                <button type="button" class="seg" data-diff="easy">Mudah</button>
+                <button type="button" class="seg" data-diff="normal">Normal</button>
+                <button type="button" class="seg" data-diff="hard">Sulit</button>
+              </div>
+            </div>
+            <label class="rb-row"><input type="checkbox" id="menu-rb-toggle" /> Rubber band (maks ±5%)</label>
+            <p class="settings-note">Kesulitan & rubber band berlaku untuk mode Balapan. Tekan <kbd>M</kbd> di dalam balapan untuk bisu suara.</p>
           </div>
-          <label class="rb-row"><input type="checkbox" id="menu-rb-toggle" /> Rubber band (maks ±5%)</label>
-          <p class="settings-note">Pengaturan dipakai untuk balapan berikutnya. Tekan <kbd>M</kbd> di dalam balapan untuk bisu suara.</p>
+        </div>
+        <div class="setup-actions">
+          <button type="button" class="menu-btn primary" data-action="start">▶ MULAI BALAP</button>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ubah · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
+        </div>
+      </section>
+
+      <section class="menu-screen" data-screen="controls">
+        <div class="menu-head">
+          <div>
+            <div class="menu-kicker">Cara Bermain</div>
+            <h1 class="menu-title small">KONTROL</h1>
+          </div>
+          <button type="button" class="menu-back" data-action="back">← Kembali</button>
+        </div>
+        <div class="menu-card controls-card">
+          <div class="controls-grid">
+            <div class="ctrl-row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span><span>Gas · belok · rem</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>1</kbd>–<kbd>8</kbd></span><span>Ganti mobil saat balapan</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>G</kbd></span><span>Garage · pilih mobil</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Ganti peta (4 tema)</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
+          </div>
+          <p class="settings-note">Semua kontrol juga bisa dibuka dari tombol <b>Kontrol</b> di panel jeda.</p>
         </div>
       </section>
 
@@ -220,10 +264,11 @@ export class MenuFlow {
       const action = target.dataset.action;
       if (!action) return;
       this.cb.onUiClick();
-      if (action === 'race' || action === 'start') this.cb.onStart();
+      if (action === 'start') this.cb.onStart();
+      else if (action === 'race' || action === 'setup') this.show('setup');
       else if (action === 'cars') this.show('cars');
       else if (action === 'tracks') this.show('tracks');
-      else if (action === 'settings') this.show('settings');
+      else if (action === 'controls') this.show('controls');
       else if (action === 'quit') this.show('goodbye');
       else if (action === 'home') this.show('home');
       else if (action === 'back') this.show('home');
@@ -263,7 +308,8 @@ export class MenuFlow {
           this.focusCar((this.carFocus - 1 + CAR_CONFIGS.length) % CAR_CONFIGS.length, true);
         } else if (e.code === 'Enter') {
           e.preventDefault();
-          this.cb.onStart();
+          this.cb.onUiClick();
+          this.show('setup');
         } else if (/^Digit[1-8]$/.test(e.code)) {
           const idx = Number(e.code.slice(5)) - 1;
           if (idx < CAR_CONFIGS.length) this.focusCar(idx, true);
@@ -277,19 +323,19 @@ export class MenuFlow {
           this.cb.onTrack(next);
         } else if (e.code === 'Enter') {
           e.preventDefault();
-          this.cb.onStart();
+          this.cb.onUiClick();
+          this.show('setup');
         }
-      } else if (visible === 'settings') {
+      } else if (visible === 'setup') {
         const buttons = Array.from(this.screens[visible].querySelectorAll<HTMLElement>('.seg'));
         let idx = buttons.findIndex((b) => b.classList.contains('kbd-focus'));
-        const perRow = 3;
         if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
           e.preventDefault();
-          idx = idx < 0 ? 0 : Math.min(buttons.length - 1, idx + (e.code === 'ArrowDown' ? perRow : 1));
+          idx = idx < 0 ? 0 : (idx + 1) % buttons.length;
           buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
         } else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
           e.preventDefault();
-          idx = idx < 0 ? 0 : Math.max(0, idx - (e.code === 'ArrowUp' ? perRow : 1));
+          idx = idx < 0 ? buttons.length - 1 : (idx - 1 + buttons.length) % buttons.length;
           buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
         } else if (e.code === 'Enter' && idx >= 0) {
           e.preventDefault();
@@ -399,6 +445,11 @@ export class MenuFlow {
     set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${mapTheme(this.state.trackId).label}`);
     set('#home-mode', this.state.mode === 'race' ? 'Balapan' : 'Time Trial');
     set('#home-diff', this.state.difficulty === 'easy' ? 'Mudah' : this.state.difficulty === 'normal' ? 'Normal' : 'Sulit');
+    set('#home-rb', this.state.rubberBand ? 'Aktif' : 'Nonaktif');
+    set('#setup-car-name', car.name);
+    set('#setup-car-class', `${car.modelName} · Class ${car.class}`);
+    set('#setup-track-name', info.name);
+    set('#setup-track-meta', `${info.difficulty} · ${info.laps} lap · ${mapTheme(this.state.trackId).label}`);
     this.root.querySelectorAll<HTMLElement>('#menu-mode-group .seg').forEach((b) => b.classList.toggle('on', b.dataset.mode === this.state.mode));
     this.root.querySelectorAll<HTMLElement>('#menu-diff-group .seg').forEach((b) => b.classList.toggle('on', b.dataset.diff === this.state.difficulty));
     const rb = this.root.querySelector<HTMLInputElement>('#menu-rb-toggle');
