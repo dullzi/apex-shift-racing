@@ -28,7 +28,7 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
   group.add(headlight.target);
 
   // Neon underglow (light only)
-  const underglow = new THREE.PointLight(0x38e8ff, 7, 6.5, 2);
+  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
   underglow.position.set(0, -0.3, 0);
   group.add(underglow);
 

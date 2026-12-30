@@ -95,8 +95,8 @@ export class Game {
     const gpuName = String(gpuInfo ? gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x080d1c);
-    this.scene.fog = new THREE.FogExp2(0x0c1226, 0.0036);
+    this.scene.background = new THREE.Color(0x14162a);
+    this.scene.fog = new THREE.FogExp2(0x151627, 0.0078);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const nightSky = createNightEnvironmentTexture();
@@ -134,7 +134,7 @@ export class Game {
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.34, 0.42, 0.95);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.hud = new Hud(this.track);
