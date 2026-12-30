@@ -9,9 +9,10 @@
     "preview": "vite preview",
     "simtest": "tsx scripts/simtest.ts",
     "tracktest": "tsx scripts/tracktest.ts",
-    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts",
+    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts && tsx scripts/nitrotest.ts",
     "surfacetest": "tsx scripts/surfacetest.ts",
-    "aitest": "tsx scripts/aitest.ts"
+    "aitest": "tsx scripts/aitest.ts",
+    "nitrotest": "tsx scripts/nitrotest.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
