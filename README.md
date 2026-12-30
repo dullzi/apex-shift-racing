@@ -3,7 +3,7 @@
 Game balap arcade 3D orisinal berbasis web (Vite + TypeScript + Three.js + Rapier).
 Semua nama, mobil, logo, dan track dibuat sendiri.
 
-**Status saat ini: Tahap 3.5 Bagian A-C — 4 tipe mobil, lingkungan kota malam, partikel asap/api, bloom, plus perbaikan bug lompat & mobil keluar lajur.**
+**Status saat ini: Tahap 4 — 3 mobil AI lawan (agresif, stabil, hati-hati), posisi HUD, minimap semua mobil, layar hasil, tingkat kesulitan, rubber band, dan Time Trial — di atas Tahap 3.5 A-C (4 tipe mobil, kota malam, partikel, bloom).**
 
 Tahap 1 (fisika mobil, kamera) dan Tahap 2 (track, checkpoint, lap, HUD) tetap utuh; fisika dan aturan lap tidak diubah.
 
@@ -88,6 +88,7 @@ npm test            # simtest + tracktest + surfacetest
 npm run simtest     # fisika mobil di aspal (Tahap 1, angka harus sama dengan Tahap 2)
 npm run tracktest   # logika lap + autopilot 3 lap + reset semua checkpoint
 npm run surfacetest # jarak rem dari 100 km/jam & grip di tiap permukaan
+npm run aitest      # 20 balapan AI + cek posisi + probe tabrakan (~45 dtk)
 ```
 
 Hasil acuan `npm run surfacetest`:
@@ -229,5 +230,62 @@ Screenshot: `node scripts/shot-car.mjs` (5 sudut), `node scripts/cars4.mjs` (4 t
 - Pixel ratio dibatasi 1,5. Setelah lingkungan + bloom: 126 draw call / 56 rb triangle pada
   1920×1080; terukur 46–56 FPS di Chrome headless (AMD Radeon Graphics, D3D11) ketika mesin juga
   menjalankan jendela Chrome lain — belum diukur ulang di mesin yang sepi.
-- Belum ada: AI lawan (Tahap 4), menu/garage/save (Tahap 5), SSR/SSAO/motion blur/probe (sisa
+- Belum ada: menu/garage/save (Tahap 5), SSR/SSAO/motion blur/probe (sisa
   Tahap 6), audio (Tahap 7).
+
+
+## Tahap 4 — AI lawan
+
+### Mobil lawan (`src/ai/AiDriver.ts`, `src/ai/braking.ts`, `src/ai/standings.ts`)
+
+- 3 AI (Vortex agresif merah, Nova stabil hijau, Sentinel hati-hati oranye) memakai `Vehicle` dan fisika
+  yang sama dengan pemain; AI hanya menghasilkan input gas/rem/setir/nitro tiap fixed step, tanpa
+  teleport/rel. Model mengikuti mobil pemain (`1`–`4`) dengan warna berbeda.
+- Start dari 4 slot grid: AI di slot 0–2, pemain di slot 3 (paling belakang).
+- **Racing line** dari `TrackData.samples`: kelengkungan dihaluskan (±8 sampel), offset ke dalam
+  tikungan, dibatasi 2,2 m dari tepi.
+- **Kecepatan target** dari kelengkungan (`v = sqrt(aLat / k)`), grip permukaan tiap sampel
+  (`SURFACES[range.surface].grip`), dan **deselerasi rem terukur** — `measureBrakeDecel()` mengukur
+  rem penuh dengan simulasi fisika di lintasan datar saat start (50,94 m/s² di aspal), lalu profil
+  kecepatan dirambatkan mundur agar AI mengerem sebelum tikungan.
+- **Menyalip/menghindari**: mobil di depan dalam 20 m satu jalur → pindah sisi (±2,8 m dari mobil
+  itu) dan menyesuaikan kecepatan bila terlalu dekat; di tikungan rapat AI antre di belakang.
+- **Tiga gaya** (pace / grip tikungan / fraksi rem / peluang salah kecil): agresif 1,05 / 1,06 / 34%,
+  stabil 1,00 / 1,00 / 30%, hati-hati 0,94 / 0,93 / 24%. Kesalahan kecil ±0,5–1,1 dtk: setir goyah,
+  angkat gas, atau tap rem. Jalan pintas kerikil hanya AI agresif (peluang 50% per lap, hanya bila
+  tidak ada mobil dalam 18 m) mengikuti `track.shortcut.curve` dengan grip kerikil 0,55.
+- **Keadilan**: tiap AI punya `RaceState` sendiri; checkpoint hanya sah lewat `checkpoints.crossing` +
+  `passCheckpoint` dengan aturan sama. Reset ke `lastCheckpoint` tercatat bila macet > 3 dtk,
+  terbalik > 1,2 dtk, atau kelewatan gerbang checkpoint.
+- **Rubber band**: `rubberBandFactor(gap, panjangTrack, 0.05)` = maksimal ±5% kecepatan/tenaga AI;
+  checkbox di panel kanan atas untuk mematikan.
+
+### Balapan (`src/core/Game.ts`, `src/ui/hud.ts`)
+
+- HUD **POSISI x/4** dari checkpoint yang sudah dilalui × jarak segmen + jarak sejak checkpoint
+  terakhir (mobil satu lap di depan selalu unggul; yang finish diurutkan menurut waktu total).
+- Minimap menggambar semua mobil (titik warna AI + panah pemain).
+- Layar hasil berisi tabel urutan, waktu total, lap terbaik; baris pemain disorot; baris AI yang belum
+  finish "berjalan…" dan diperbarui.
+- Panel kanan atas: **Mode** (Balapan / Time Trial), **Kesulitan** (Mudah/Normal/Sulit), **Rubber
+  band**. Ganti mode/kesulitan = mulai ulang. Time Trial menghapus AI dan menyembunyikan POSISI.
+
+### Hasil verifikasi (di atas main a1807cb)
+
+- `npm run aitest` (20 balapan 4 mobil di Normal): semua AI finish 20/20; total reset AI 42 (macet;
+  agresif 12, stabil 16, hati-hati 14; pemain rapi 19); pemain rapi menang 10/20; cek posisi lintas
+  lap lolos; probe tabrakan aman (|vy| < 0,7 m/s).
+- `npm test` (simtest + tracktest + surfacetest) dan `npm run build` hijau.
+- `node scripts/smoke-ai.mjs` (Chrome headless 1280×720, AMD Radeon Graphics D3D11): FPS 58–60 dengan
+  4 mobil; POSISI, minimap, toggle rubber band, ganti kesulitan, Time Trial, tabel hasil, tombol Ulang;
+  tanpa error console.
+
+### Cara mengetes manual
+
+1. `npm run dev` → `http://127.0.0.1:5173`, pilih **Balapan / Normal / Rubber band aktif**.
+2. Setelah GO, pemain di **POSISI 4/4**; AI merah/hijau/oranye di depan; minimap menampilkan 4 mobil.
+3. Panel kanan atas: ganti **Mudah/Normal/Sulit** (balapan mulai ulang), matikan **Rubber band**, atau
+   pilih **Time Trial** (AI hilang, POSISI disembunyikan).
+4. `1`–`4` mengganti model semua mobil; selesaikan 3 lap untuk tabel hasil.
+5. `npm run aitest` untuk simulasi headless; `APP_URL=http://127.0.0.1:5173/ node scripts/smoke-ai.mjs`
+   untuk smoke browser.

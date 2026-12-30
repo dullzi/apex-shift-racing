@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { Vehicle, NEUTRAL_INPUT } from '../vehicle/Vehicle';
+import { Vehicle, NEUTRAL_INPUT, type VehicleInput } from '../vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../vehicle/config';
 import {
   buildTrackData,
@@ -28,12 +28,56 @@ import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
 import { Input } from './input';
-import { Hud } from '../ui/hud';
+import { Hud, type RaceView } from '../ui/hud';
+import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
+import { measureBrakeDecel } from '../ai/braking';
+import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
 const MAX_PIXEL_RATIO = 1.5;
 const TOTAL_LAPS = 3;
+
+export type RaceMode = 'race' | 'timetrial';
+
+interface AiSetup {
+  name: string;
+  style: AiStyle;
+  color: number;
+  seed: number;
+}
+
+/** One aggressive, one stable and one cautious rival (grid slots 0-2; the player starts last). */
+export const AI_LINEUP: AiSetup[] = [
+  { name: 'Vortex', style: 'aggressive', color: 0xff3355, seed: 1101 },
+  { name: 'Nova', style: 'stable', color: 0x3ddc84, seed: 2202 },
+  { name: 'Sentinel', style: 'cautious', color: 0xff9f1c, seed: 3303 },
+];
+
+const PLAYER_SLOT = 3;
+
+interface Racer {
+  name: string;
+  color: number;
+  isPlayer: boolean;
+  vehicle: Vehicle;
+  race: RaceState;
+  ai: AiDriver | null;
+  visual: CarVisual;
+  hintIndex: number;
+  progressS: number;
+  distance: number;
+  braking: boolean;
+  brakeLightsOn: boolean;
+  prevPos: THREE.Vector3;
+  curPos: THREE.Vector3;
+  prevQuat: THREE.Quaternion;
+  curQuat: THREE.Quaternion;
+  renderPos: THREE.Vector3;
+  renderQuat: THREE.Quaternion;
+  forward: THREE.Vector3;
+  lastFrameSpeed: number;
+}
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -44,13 +88,19 @@ export class Game {
   readonly surfaces: SurfaceRegistry;
   readonly race: RaceState;
   readonly vehicle: Vehicle;
-  private carVisual: CarVisual;
-  private carType: CarType = 'hypercar';
+  readonly racers: Racer[] = [];
+  mode: RaceMode = 'race';
+  difficulty: Difficulty = 'normal';
+  rubberBand = true;
+  readonly brakeDecel: number;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
   readonly hud: Hud;
 
+  private readonly player: Racer;
+  private order: number[] = [0];
+  private carType: CarType = 'hypercar';
   private readonly lights: SceneLights;
   private readonly city: CityEnvironment;
   private readonly composer: EffectComposer;
@@ -61,23 +111,11 @@ export class Game {
   private paused = false;
   private accumulator = 0;
   private lastTime = 0;
-  private braking = false;
-  private brakeLightsOn = false;
-  private hintIndex = -1;
   private outOfBoundsTime = 0;
-
-  private prevPos = new THREE.Vector3();
-  private prevQuat = new THREE.Quaternion();
-  private curPos = new THREE.Vector3();
-  private curQuat = new THREE.Quaternion();
-  private renderPos = new THREE.Vector3();
-  private renderQuat = new THREE.Quaternion();
-  private forward = new THREE.Vector3();
 
   private fpsFrames = 0;
   private fpsTime = 0;
   private diagTime = 0;
-  private lastFrameSpeed = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -119,17 +157,14 @@ export class Game {
     this.scene.add(this.city.group);
     this.checkpoints = createCheckpoints(this.track);
 
-    const slot = this.track.grid[0];
-    this.vehicle = new Vehicle(
-      this.world,
-      { x: slot.pos.x, y: slot.pos.y, z: slot.pos.z, yaw: slot.yaw },
-      VEHICLE_CONFIG,
-      (handle) => this.surfaces.get(handle),
-    );
-    this.race = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    this.brakeDecel = measureBrakeDecel(VEHICLE_CONFIG);
 
-    this.carVisual = createCarMesh(this.carType);
-    this.scene.add(this.carVisual.group);
+    const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    this.race = playerRace;
+    this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace);
+    this.racers.push(this.player);
+    this.vehicle = this.player.vehicle;
+
     this.effects = new DriveEffects(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
@@ -139,19 +174,104 @@ export class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+
     this.hud = new Hud(this.track);
     this.hud.setGpu(gpuName);
     this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
     this.hud.setCarName(carLabel(this.carType));
     this.hud.setRetryHandler(() => this.restartRace());
+    this.hud.setModeHandlers(
+      (mode) => this.setMode(mode),
+      (diff) => this.setDifficulty(diff),
+      (on) => this.setRubberBand(on),
+    );
+    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
 
-    this.readBodyTransform();
-    this.prevPos.copy(this.curPos);
-    this.prevQuat.copy(this.curQuat);
-    this.renderPos.copy(this.curPos);
-    this.renderQuat.copy(this.curQuat);
+    this.spawnAiRacers();
+    this.readAllTransforms(true);
+    this.updateStandings();
 
     window.addEventListener('resize', () => this.onResize());
+  }
+
+  private createRacer(name: string, color: number, isPlayer: boolean, slotIndex: number, race: RaceState): Racer {
+    const slot = this.track.grid[slotIndex];
+    const vehicle = new Vehicle(
+      this.world,
+      { x: slot.pos.x, y: slot.pos.y, z: slot.pos.z, yaw: slot.yaw },
+      VEHICLE_CONFIG,
+      (handle) => this.surfaces.get(handle),
+    );
+    const visual = createCarMesh(this.carType, isPlayer ? undefined : color);
+    this.scene.add(visual.group);
+    return {
+      name,
+      color,
+      isPlayer,
+      vehicle,
+      race,
+      ai: null,
+      visual,
+      hintIndex: nearestSampleIndex(this.track, slot.pos.x, slot.pos.z),
+      progressS: 0,
+      distance: 0,
+      braking: false,
+      brakeLightsOn: false,
+      prevPos: new THREE.Vector3(),
+      curPos: new THREE.Vector3(),
+      prevQuat: new THREE.Quaternion(),
+      curQuat: new THREE.Quaternion(),
+      renderPos: new THREE.Vector3(),
+      renderQuat: new THREE.Quaternion(),
+      forward: new THREE.Vector3(0, 0, 1),
+      lastFrameSpeed: 0,
+    };
+  }
+
+  private spawnAiRacers() {
+    if (this.racers.length > 1) return;
+    for (let i = 0; i < AI_LINEUP.length; i++) {
+      const setup = AI_LINEUP[i];
+      const race = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+      const racer = this.createRacer(setup.name, setup.color, false, i, race);
+      racer.ai = new AiDriver(
+        racer.vehicle,
+        this.track,
+        race,
+        { style: setup.style, difficulty: this.difficulty, seed: setup.seed },
+        this.brakeDecel,
+      );
+      this.racers.push(racer);
+    }
+  }
+
+  private removeAiRacers() {
+    if (this.racers.length <= 1) return;
+    for (const racer of this.racers.slice(1)) {
+      this.scene.remove(racer.visual.group);
+      disposeCarMesh(racer.visual);
+      this.world.removeRigidBody(racer.vehicle.body);
+    }
+    this.racers.length = 1;
+  }
+
+  private readAllTransforms(snap = false) {
+    for (const r of this.racers) {
+      this.readRacerTransform(r);
+      if (snap) {
+        r.prevPos.copy(r.curPos);
+        r.prevQuat.copy(r.curQuat);
+        r.renderPos.copy(r.curPos);
+        r.renderQuat.copy(r.curQuat);
+      }
+    }
+  }
+
+  private readRacerTransform(r: Racer) {
+    const t = r.vehicle.body.translation();
+    const q = r.vehicle.body.rotation();
+    r.curPos.set(t.x, t.y, t.z);
+    r.curQuat.set(q.x, q.y, q.z, q.w);
   }
 
   start() {
@@ -165,11 +285,27 @@ export class Game {
     this.cameraRig.resize(window.innerWidth / window.innerHeight);
   }
 
-  private readBodyTransform() {
-    const t = this.vehicle.body.translation();
-    const q = this.vehicle.body.rotation();
-    this.curPos.set(t.x, t.y, t.z);
-    this.curQuat.set(q.x, q.y, q.z, q.w);
+  setMode(mode: RaceMode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    if (mode === 'race') this.spawnAiRacers();
+    else this.removeAiRacers();
+    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.restartRace();
+  }
+
+  setDifficulty(difficulty: Difficulty) {
+    if (difficulty === this.difficulty) return;
+    this.difficulty = difficulty;
+    for (const r of this.racers) r.ai?.setDifficulty(difficulty);
+    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
+    this.hud.setResultsNote(`Kesulitan ${difficulty === 'easy' ? 'Mudah' : difficulty === 'normal' ? 'Normal' : 'Sulit'} · balapan dimulai ulang`);
+    this.restartRace();
+  }
+
+  setRubberBand(on: boolean) {
+    this.rubberBand = on;
+    this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
   }
 
   private setPaused(paused: boolean) {
@@ -181,15 +317,21 @@ export class Game {
   }
 
   private restartRace() {
-    this.race.reset();
-    this.placeCarAtGrid();
+    this.hud.hideResults();
+    for (let i = 0; i < this.racers.length; i++) {
+      const r = this.racers[i];
+      r.race.reset();
+      const slot = this.track.grid[r.isPlayer ? PLAYER_SLOT : i - 1];
+      r.vehicle.reset(slot.pos.x, slot.pos.y, slot.pos.z, slot.yaw);
+      r.hintIndex = nearestSampleIndex(this.track, slot.pos.x, slot.pos.z);
+      r.braking = false;
+      r.brakeLightsOn = false;
+      r.lastFrameSpeed = 0;
+      r.ai?.reset();
+    }
+    this.afterTeleport();
+    this.hud.setResultsNote('');
     if (this.paused) this.setPaused(false);
-  }
-
-  private placeCarAtGrid() {
-    const slot = this.track.grid[0];
-    this.vehicle.reset(slot.pos.x, slot.pos.y, slot.pos.z, slot.yaw);
-    this.afterTeleport(slot.pos.x, slot.pos.z);
   }
 
   private resetToCheckpoint() {
@@ -198,19 +340,18 @@ export class Game {
     this.vehicle.reset(cp.pos.x, cp.pos.y + 0.75, cp.pos.z, yaw);
     this.race.wrongWay = false;
     this.race.wrongWayTimer = 0;
-    this.afterTeleport(cp.pos.x, cp.pos.z);
+    this.afterTeleport();
   }
 
-  private afterTeleport(x: number, z: number) {
-    this.readBodyTransform();
-    this.prevPos.copy(this.curPos);
-    this.prevQuat.copy(this.curQuat);
+  private afterTeleport() {
+    this.readAllTransforms(true);
     this.cameraRig.snap();
     this.accumulator = 0;
-    this.braking = false;
-    this.brakeLightsOn = false;
-    this.hintIndex = nearestSampleIndex(this.track, x, z);
+    this.player.braking = false;
+    this.player.brakeLightsOn = false;
+    this.player.hintIndex = nearestSampleIndex(this.track, this.player.curPos.x, this.player.curPos.z);
     this.outOfBoundsTime = 0;
+    this.updateStandings();
   }
 
   private handleHotkeys() {
@@ -229,14 +370,16 @@ export class Game {
     }
   }
 
-  /** Swap the visual car model (keys 1-4). Physics stays identical. */
+  /** Swap the visual car models (keys 1-4). Physics stays identical; AI cars follow the same model. */
   setCarType(type: CarType) {
     if (type === this.carType) return;
     this.carType = type;
-    this.scene.remove(this.carVisual.group);
-    disposeCarMesh(this.carVisual);
-    this.carVisual = createCarMesh(type);
-    this.scene.add(this.carVisual.group);
+    for (const r of this.racers) {
+      this.scene.remove(r.visual.group);
+      disposeCarMesh(r.visual);
+      r.visual = createCarMesh(type, r.isPlayer ? undefined : r.color);
+      this.scene.add(r.visual.group);
+    }
     this.effects.reset();
     this.hud.setCarName(carLabel(type));
   }
@@ -253,44 +396,85 @@ export class Game {
 ${parts[2]}   ${parts[3]}`;
   }
 
-  private trackVelocityAlong(): number {
-    const t = this.vehicle.body.translation();
-    const prog = progressAt(this.track, t.x, t.z, this.hintIndex);
-    this.hintIndex = prog.index;
-    const v = this.vehicle.body.linvel();
-    return v.x * prog.tangent.x + v.z * prog.tangent.z;
+  private rubberBandFor(ai: Racer): number {
+    if (ai.race.finished || this.player.race.finished) return 1;
+    const gap = this.player.distance - ai.distance;
+    return rubberBandFactor(gap, this.track.length, 0.05);
+  }
+
+  private updateStandings() {
+    const items = this.racers.map((r) => ({
+      finished: r.race.finished,
+      totalTime: r.race.totalTime,
+      distance: r.distance,
+    }));
+    this.order = rankRacers(items);
   }
 
   private fixedStep() {
-    const locked = this.race.locked;
-    const input = locked ? NEUTRAL_INPUT : this.input.vehicleInput();
-    this.braking = !locked && (input.brake > 0 || input.handbrake);
+    const dt = FIXED_DT;
+    const before = this.racers.map((r) => {
+      const t = r.vehicle.body.translation();
+      return { x: t.x, y: t.y, z: t.z };
+    });
+    const snap = before.map((b, i) => ({ x: b.x, z: b.z, speed: this.racers[i].vehicle.telemetry.signedSpeed }));
+    const inputs: VehicleInput[] = [];
 
-    const vAlong = this.race.phase === 'racing' ? this.trackVelocityAlong() : null;
-    this.race.fixedUpdate(FIXED_DT, vAlong);
+    for (let i = 0; i < this.racers.length; i++) {
+      const r = this.racers[i];
+      const locked = r.isPlayer ? r.race.locked : r.race.phase === 'countdown';
+      const v = r.vehicle.body.linvel();
+      const prog = progressAt(this.track, before[i].x, before[i].z, r.hintIndex);
+      r.hintIndex = prog.index;
+      const vAlong = v.x * prog.tangent.x + v.z * prog.tangent.z;
+      r.race.fixedUpdate(dt, vAlong);
 
-    const before = this.vehicle.body.translation();
-    this.stepFrom.set(before.x, before.y, before.z);
-    this.vehicle.step(FIXED_DT, input);
-    this.world.step();
-    const after = this.vehicle.body.translation();
-    this.stepTo.set(after.x, after.y, after.z);
-
-    const crossed = this.checkpoints.crossing(this.stepFrom, this.stepTo);
-    if (crossed >= 0) {
-      const cp = this.track.checkpoints[crossed];
-      const v = this.vehicle.body.linvel();
-      this.race.passCheckpoint(crossed, v.x * cp.tangent.x + v.z * cp.tangent.z);
+      let input: VehicleInput;
+      if (locked) {
+        input = NEUTRAL_INPUT;
+      } else if (r.isPlayer) {
+        input = this.input.vehicleInput();
+      } else {
+        const others = snap.filter((_, j) => j !== i);
+        const rb = this.rubberBand && this.mode === 'race' ? this.rubberBandFor(r) : 1;
+        input = r.ai!.update(dt, others, rb);
+      }
+      r.braking = !locked && (input.brake > 0 || input.handbrake);
+      inputs.push(input);
     }
 
+    for (let i = 0; i < this.racers.length; i++) this.racers[i].vehicle.step(dt, inputs[i]);
+    this.world.step();
+
+    for (let i = 0; i < this.racers.length; i++) {
+      const r = this.racers[i];
+      const after = r.vehicle.body.translation();
+      const jumped = Math.hypot(after.x - before[i].x, after.z - before[i].z) > 12;
+      if (!jumped) {
+        this.stepFrom.set(before[i].x, before[i].y, before[i].z);
+        this.stepTo.set(after.x, after.y, after.z);
+        const crossed = this.checkpoints.crossing(this.stepFrom, this.stepTo);
+        if (crossed >= 0) {
+          const cp = this.track.checkpoints[crossed];
+          const vel = r.vehicle.body.linvel();
+          r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
+        }
+      }
+      const p2 = progressAt(this.track, after.x, after.z, r.hintIndex);
+      r.hintIndex = p2.index;
+      r.progressS = p2.s;
+      r.distance = computeRaceDistance(this.track, r.race, p2.s);
+    }
+
+    this.updateStandings();
     if (this.race.phase === 'racing') this.guardTrackLimits();
   }
 
-  /** Safety net: if the car ever ends up outside the barriers, put it back on the road. */
+  /** Safety net: if the player ever ends up outside the barriers, put it back on the road. */
   private guardTrackLimits() {
     const p = this.vehicle.body.translation();
-    const prog = progressAt(this.track, p.x, p.z, this.hintIndex);
-    this.hintIndex = prog.index;
+    const prog = progressAt(this.track, p.x, p.z, this.player.hintIndex);
+    this.player.hintIndex = prog.index;
     const sm = this.track.samples[prog.index];
     const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
     const nearShortcut = distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
@@ -307,6 +491,33 @@ ${parts[2]}   ${parts[3]}`;
     }
   }
 
+  private buildRaceView(): RaceView {
+    const standings = this.order.map((racerIndex, i) => {
+      const r = this.racers[racerIndex];
+      return {
+        position: i + 1,
+        name: r.name,
+        color: r.color,
+        isPlayer: r.isPlayer,
+        finished: r.race.finished,
+        totalTime: r.race.finished ? r.race.totalTime : null,
+        bestLap: r.race.bestLap,
+      };
+    });
+    return {
+      mode: this.mode,
+      position: this.order.indexOf(0) + 1,
+      totalRacers: this.racers.length,
+      cars: this.racers.map((r) => ({
+        x: r.renderPos.x,
+        z: r.renderPos.z,
+        color: r.color,
+        isPlayer: r.isPlayer,
+      })),
+      standings,
+    };
+  }
+
   private frame(nowMs: number) {
     const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastTime) / 1000));
     this.lastTime = nowMs;
@@ -315,8 +526,10 @@ ${parts[2]}   ${parts[3]}`;
 
     if (!this.paused) {
       this.accumulator += dt;
-      this.prevPos.copy(this.curPos);
-      this.prevQuat.copy(this.curQuat);
+      for (const r of this.racers) {
+        r.prevPos.copy(r.curPos);
+        r.prevQuat.copy(r.curQuat);
+      }
 
       let steps = 0;
       while (this.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
@@ -326,33 +539,50 @@ ${parts[2]}   ${parts[3]}`;
       }
       if (steps === MAX_STEPS_PER_FRAME) this.accumulator = 0;
 
-      this.readBodyTransform();
+      for (const r of this.racers) this.readRacerTransform(r);
     }
 
     const alpha = this.paused ? 1 : Math.min(1, this.accumulator / FIXED_DT);
-    this.renderPos.lerpVectors(this.prevPos, this.curPos, alpha);
-    this.renderQuat.slerpQuaternions(this.prevQuat, this.curQuat, alpha);
-    this.forward.set(0, 0, 1).applyQuaternion(this.renderQuat);
+    for (const r of this.racers) {
+      r.renderPos.lerpVectors(r.prevPos, r.curPos, alpha);
+      r.renderQuat.slerpQuaternions(r.prevQuat, r.curQuat, alpha);
+      r.forward.set(0, 0, 1).applyQuaternion(r.renderQuat);
+    }
 
-    this.lights.follow(this.renderPos);
-    this.city.update(this.renderPos);
+    this.lights.follow(this.player.renderPos);
+    this.city.update(this.player.renderPos);
     const speedNow = this.vehicle.telemetry.signedSpeed;
-    const decel = dt > 1e-4 && !this.paused ? (this.lastFrameSpeed - speedNow) / dt : 0;
-    this.lastFrameSpeed = speedNow;
+    const decel = dt > 1e-4 && !this.paused ? (this.player.lastFrameSpeed - speedNow) / dt : 0;
+    this.player.lastFrameSpeed = speedNow;
     // Hysteresis: keeps the brake lights from blinking when the deceleration hovers at the threshold.
-    if (this.paused) this.brakeLightsOn = false;
-    else if (this.braking || decel > 4.5) this.brakeLightsOn = true;
-    else if (decel < 2.5) this.brakeLightsOn = false;
-    const brakeLights = this.brakeLightsOn;
-    updateCarVisual(this.carVisual, this.vehicle, this.renderPos, this.renderQuat, brakeLights);
-    this.carVisual.group.visible = this.cameraRig.mode !== 'cockpit';
-    const nos = this.vehicle.telemetry.nitroActive;
-    this.carVisual.underglow.intensity = nos ? 16 : 7;
-    this.carVisual.underglow.color.setHex(nos ? 0xff9a3c : 0x38e8ff);
-    this.effects.update(dt, this.vehicle, this.renderPos, this.renderQuat, this.carVisual, brakeLights);
+    if (this.paused) this.player.brakeLightsOn = false;
+    else if (this.player.braking || decel > 4.5) this.player.brakeLightsOn = true;
+    else if (decel < 2.5) this.player.brakeLightsOn = false;
+
+    for (const r of this.racers) {
+      if (r.isPlayer) {
+        r.brakeLightsOn = this.player.brakeLightsOn;
+        updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, r.brakeLightsOn);
+        r.visual.group.visible = this.cameraRig.mode !== 'cockpit';
+        const nos = r.vehicle.telemetry.nitroActive;
+        r.visual.underglow.intensity = nos ? 16 : 7;
+        r.visual.underglow.color.setHex(nos ? 0xff9a3c : 0x38e8ff);
+      } else {
+        updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, !this.paused && r.braking);
+        r.visual.group.visible = true;
+      }
+    }
+    this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
     this.cameraRig.update(dt, this.vehicle);
     this.hud.update(this.vehicle.telemetry);
-    this.hud.updateRace(this.race, this.renderPos.x, this.renderPos.z, this.forward.x, this.forward.z);
+    this.hud.updateRace(
+      this.race,
+      this.player.renderPos.x,
+      this.player.renderPos.z,
+      this.player.forward.x,
+      this.player.forward.z,
+      this.buildRaceView(),
+    );
 
     this.renderer.info.reset();
     this.composer.render();

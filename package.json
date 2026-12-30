@@ -10,7 +10,8 @@
     "simtest": "tsx scripts/simtest.ts",
     "tracktest": "tsx scripts/tracktest.ts",
     "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts",
-    "surfacetest": "tsx scripts/surfacetest.ts"
+    "surfacetest": "tsx scripts/surfacetest.ts",
+    "aitest": "tsx scripts/aitest.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

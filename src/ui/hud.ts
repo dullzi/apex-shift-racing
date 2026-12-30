@@ -1,11 +1,37 @@
 import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
+import type { Difficulty } from '../ai/AiDriver';
 
 function el(id: string): HTMLElement {
   const node = document.getElementById(id);
   if (!node) throw new Error(`HUD element #${id} not found`);
   return node;
+}
+
+export interface MinimapCar {
+  x: number;
+  z: number;
+  color: number;
+  isPlayer: boolean;
+}
+
+export interface StandingRow {
+  position: number;
+  name: string;
+  color: number;
+  isPlayer: boolean;
+  finished: boolean;
+  totalTime: number | null;
+  bestLap: number | null;
+}
+
+export interface RaceView {
+  mode: 'race' | 'timetrial';
+  position: number;
+  totalRacers: number;
+  cars: MinimapCar[];
+  standings: StandingRow[];
 }
 
 class Minimap {
@@ -76,10 +102,23 @@ class Minimap {
     return wz * this.scale + this.offY;
   }
 
-  draw(carX: number, carZ: number, fx: number, fz: number) {
+  draw(carX: number, carZ: number, fx: number, fz: number, cars: MinimapCar[] = []) {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.drawImage(this.bg, 0, 0);
+
+    for (const car of cars) {
+      if (car.isPlayer) continue;
+      const x = this.px(car.x);
+      const y = this.py(car.z);
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = `#${car.color.toString(16).padStart(6, '0')}`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
     const px = this.px(carX);
     const py = this.py(carZ);
@@ -127,6 +166,8 @@ export class Hud {
   private total = el('hud-total');
   private lapTime = el('hud-laptime');
   private best = el('hud-best');
+  private posCell = el('pos-cell');
+  private posText = el('hud-pos');
   private centerMsg = el('center-msg');
   private wrongWay = el('wrong-way');
   private notice = el('notice');
@@ -134,7 +175,14 @@ export class Hud {
   private resTotal = el('res-total');
   private resBest = el('res-best');
   private resLaps = el('res-laps');
+  private resTable = el('res-table');
+  private resBody = el('res-body');
+  private resSolo = el('res-solo');
+  private resNote = el('res-note');
   private retryBtn = el('res-retry');
+  private modeGroup = el('mode-group');
+  private diffGroup = el('diff-group');
+  private rbToggle = el('rb-toggle') as HTMLInputElement;
   private minimap: Minimap;
 
   private lastSpeed = -1;
@@ -142,12 +190,49 @@ export class Hud {
   private lastDrift = false;
   private lastNitroActive = false;
   private lastCenter = '';
+  private lastPos = '';
+  private lastResKey = '';
   private resultsShown = false;
   private noticeTimer = 0;
 
   constructor(track: TrackData) {
     const canvas = el('minimap') as HTMLCanvasElement;
     this.minimap = new Minimap(canvas, track);
+  }
+
+  setModeHandlers(onMode: (mode: 'race' | 'timetrial') => void, onDifficulty: (d: Difficulty) => void, onRubberBand: (on: boolean) => void) {
+    this.modeGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-mode]') as HTMLButtonElement | null;
+      if (btn) onMode(btn.dataset.mode as 'race' | 'timetrial');
+    });
+    this.diffGroup.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button[data-diff]') as HTMLButtonElement | null;
+      if (btn) onDifficulty(btn.dataset.diff as Difficulty);
+    });
+    this.rbToggle.addEventListener('change', () => onRubberBand(this.rbToggle.checked));
+  }
+
+  setRaceMode(mode: 'race' | 'timetrial', difficulty: Difficulty, rubberBand: boolean) {
+    for (const btn of Array.from(this.modeGroup.querySelectorAll<HTMLButtonElement>('button[data-mode]'))) {
+      btn.classList.toggle('on', btn.dataset.mode === mode);
+    }
+    for (const btn of Array.from(this.diffGroup.querySelectorAll<HTMLButtonElement>('button[data-diff]'))) {
+      btn.classList.toggle('on', btn.dataset.diff === difficulty);
+    }
+    this.rbToggle.checked = rubberBand;
+    this.diffGroup.classList.toggle('disabled', mode === 'timetrial');
+    this.posCell.classList.toggle('hidden', mode === 'timetrial');
+  }
+
+  setResultsNote(text: string) {
+    this.resNote.textContent = text;
+    this.resNote.classList.toggle('hidden', !text);
+  }
+
+  hideResults() {
+    this.resultsShown = false;
+    this.lastResKey = '';
+    this.results.classList.add('hidden');
   }
 
   update(t: VehicleTelemetry) {
@@ -179,11 +264,19 @@ export class Hud {
     }
   }
 
-  updateRace(race: RaceState, carX: number, carZ: number, fx: number, fz: number) {
+  updateRace(race: RaceState, carX: number, carZ: number, fx: number, fz: number, view?: RaceView) {
     this.lap.textContent = `${race.lap}/${race.totalLaps}`;
     this.total.textContent = formatRaceTime(race.totalTime);
     this.lapTime.textContent = formatRaceTime(race.lapTime);
     this.best.textContent = race.bestLap === null ? '--:--.---' : formatRaceTime(race.bestLap);
+
+    if (view && view.mode === 'race') {
+      const posKey = `${view.position}/${view.totalRacers}`;
+      if (posKey !== this.lastPos) {
+        this.lastPos = posKey;
+        this.posText.textContent = posKey;
+      }
+    }
 
     const msg = race.centerMessage;
     const centerKey = msg ? `${msg.kind}:${msg.text}` : '';
@@ -200,18 +293,54 @@ export class Hud {
 
     this.wrongWay.classList.toggle('hidden', !race.wrongWay);
 
+    if (view) this.renderResults(race, view);
+
+    this.minimap.draw(carX, carZ, fx, fz, view?.cars ?? []);
+  }
+
+  private renderResults(race: RaceState, view: RaceView) {
+    const isRace = view.mode === 'race';
     if (race.finished && !this.resultsShown) {
       this.resultsShown = true;
-      this.resTotal.textContent = formatRaceTime(race.totalTime);
-      this.resBest.textContent = race.bestLap === null ? '--:--.---' : formatRaceTime(race.bestLap);
-      this.resLaps.textContent = race.lapTimes.map((t) => formatRaceTime(t)).join(' · ');
       this.results.classList.remove('hidden');
     } else if (!race.finished && this.resultsShown) {
       this.resultsShown = false;
       this.results.classList.add('hidden');
     }
+    if (!this.resultsShown) return;
 
-    this.minimap.draw(carX, carZ, fx, fz);
+    this.resTotal.textContent = formatRaceTime(race.totalTime);
+    this.resBest.textContent = race.bestLap === null ? '--:--.---' : formatRaceTime(race.bestLap);
+    this.resLaps.textContent = race.lapTimes.map((t) => formatRaceTime(t)).join(' · ');
+    this.resTable.classList.toggle('hidden', !isRace);
+    this.resSolo.classList.toggle('hidden', isRace);
+    if (!isRace) return;
+
+    const key = view.standings
+      .map((s) => `${s.position}:${s.name}:${s.finished ? s.totalTime?.toFixed(3) : '-'}:${s.bestLap?.toFixed(3) ?? '-'}`)
+      .join('|');
+    if (key === this.lastResKey) return;
+    this.lastResKey = key;
+
+    const rows = view.standings.map((s) => {
+      const tr = document.createElement('tr');
+      if (s.isPlayer) tr.className = 'me';
+      const pos = document.createElement('td');
+      pos.textContent = String(s.position);
+      const name = document.createElement('td');
+      const dot = document.createElement('span');
+      dot.className = 'res-dot';
+      dot.style.background = s.isPlayer ? '#ffd54a' : `#${s.color.toString(16).padStart(6, '0')}`;
+      name.appendChild(dot);
+      name.appendChild(document.createTextNode(s.isPlayer ? `${s.name} (kamu)` : s.name));
+      const total = document.createElement('td');
+      total.textContent = s.finished && s.totalTime !== null ? formatRaceTime(s.totalTime) : 'berjalan…';
+      const best = document.createElement('td');
+      best.textContent = s.bestLap === null ? '--:--.---' : formatRaceTime(s.bestLap);
+      tr.append(pos, name, total, best);
+      return tr;
+    });
+    this.resBody.replaceChildren(...rows);
   }
 
   setRetryHandler(fn: () => void) {
