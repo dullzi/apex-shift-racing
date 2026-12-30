@@ -22,8 +22,9 @@ import {
 import { createCheckpoints, type CheckpointSystem } from '../world/checkpoints';
 import { createCityEnvironment, createNightEnvironmentTexture, type CityEnvironment } from '../world/environment';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
-import { createCarMesh, updateCarVisual, disposeCarMesh, carLabel, type CarVisual } from '../graphics/carMesh';
-import { CAR_TYPE_ORDER, type CarType } from '../graphics/carModels';
+import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
+import type { CarType } from '../graphics/carModels';
+import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached } from '../graphics/glbCars';
 import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
@@ -33,6 +34,7 @@ import { AudioEngine } from '../audio/audio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
 import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
+import { GarageUI } from '../ui/garage';
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
@@ -94,6 +96,10 @@ export class Game {
   difficulty: Difficulty = 'normal';
   rubberBand = true;
   readonly brakeDecel: number;
+  private carId: string = CAR_CONFIGS[0].id;
+  private carLoadSeq = 0;
+  private readonly envTexture: THREE.Texture;
+  private garage!: GarageUI;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
@@ -142,7 +148,8 @@ export class Game {
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const nightSky = createNightEnvironmentTexture();
-    this.scene.environment = pmrem.fromEquirectangular(nightSky).texture;
+    this.envTexture = pmrem.fromEquirectangular(nightSky).texture;
+    this.scene.environment = this.envTexture;
     this.scene.environmentIntensity = 0.75;
     nightSky.dispose();
     pmrem.dispose();
@@ -182,7 +189,11 @@ export class Game {
     this.audio = new AudioEngine();
     this.hud.setGpu(gpuName);
     this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
-    this.hud.setCarName(carLabel(this.carType));
+    this.garage = new GarageUI();
+    this.garage.onSelect = (id) => {
+      void this.setCarId(id);
+    };
+    this.hud.setCarName(this.carHudLabel(this.carId));
     this.hud.setRetryHandler(() => this.restartRace());
     this.hud.setModeHandlers(
       (mode) => this.setMode(mode),
@@ -190,7 +201,7 @@ export class Game {
       (on) => this.setRubberBand(on),
     );
     this.hud.setRaceMode(this.mode, this.difficulty, this.rubberBand);
-    this.hud.setCarType(this.carType);
+    this.hud.setCarType(this.carId);
     this.hud.setPauseHandlers({
       onResume: () => this.setPaused(false),
       onRestart: () => this.restartRace(),
@@ -199,8 +210,11 @@ export class Game {
       onMode: (mode) => this.setMode(mode),
       onDifficulty: (diff) => this.setDifficulty(diff),
       onRubberBand: (on) => this.setRubberBand(on),
-      onCar: (type) => this.setCarType(type),
+      onCar: (id) => {
+        void this.setCarId(id);
+      },
     });
+    void this.setCarId(this.carId);
 
     this.spawnAiRacers();
     this.readAllTransforms(true);
@@ -404,26 +418,77 @@ export class Game {
       else this.resetToCheckpoint();
       this.audio.uiClick();
     }
+    if (this.input.wasPressed('KeyG')) {
+      this.setGarageOpen(!this.garage.isOpen);
+      return;
+    }
+    if (this.garage.isOpen) {
+      if (this.input.wasPressed('Escape')) this.setGarageOpen(false);
+      if (this.input.wasPressed('ArrowLeft')) this.garage.moveFocus(-1);
+      if (this.input.wasPressed('ArrowRight')) this.garage.moveFocus(1);
+      if (this.input.wasPressed('Enter')) this.garage.selectFocused();
+      for (let i = 0; i < CAR_CONFIGS.length; i++) {
+        if (this.input.wasPressed(`Digit${i + 1}`)) void this.setCarId(CAR_CONFIGS[i].id);
+      }
+      return;
+    }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
-    for (let i = 0; i < CAR_TYPE_ORDER.length; i++) {
-      if (this.input.wasPressed(`Digit${i + 1}`)) this.setCarType(CAR_TYPE_ORDER[i]);
+    if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
+    for (let i = 0; i < CAR_CONFIGS.length; i++) {
+      if (this.input.wasPressed(`Digit${i + 1}`)) void this.setCarId(CAR_CONFIGS[i].id);
     }
   }
 
-  /** Swap the visual car models (keys 1-4). Physics stays identical; AI cars follow the same model. */
-  setCarType(type: CarType) {
-    if (type === this.carType) return;
-    this.carType = type;
-    this.audio.uiClick();
-    for (const r of this.racers) {
-      this.scene.remove(r.visual.group);
-      disposeCarMesh(r.visual);
-      r.visual = createCarMesh(type, r.isPlayer ? undefined : r.color);
-      this.scene.add(r.visual.group);
+  private carHudLabel(id: string): string {
+    const config = (CAR_CONFIG_BY_ID as Record<string, { name: string; class: string }>)[id];
+    return config ? `${config.name} · Class ${config.class}` : id;
+  }
+
+  private setGarageOpen(open: boolean) {
+    if (open) {
+      this.garage.open(this.carId);
+      this.setPaused(true);
+    } else {
+      this.garage.close();
+      this.setPaused(false);
     }
-    this.effects.reset();
-    this.hud.setCarName(carLabel(type));
-    this.hud.setCarType(type);
+  }
+
+  /** Swap the GLB car visual (keys 1-8 / garage). Physics stays identical. */
+  async setCarId(id: string) {
+    const config = (CAR_CONFIG_BY_ID as Record<string, { id: string }>)[id];
+    if (!config) return;
+    if (id === this.carId && this.player.visual.id === id) return;
+    this.carId = id;
+    this.garage.setCurrent(id);
+    this.hud.setCarType(id);
+    this.hud.setCarName(this.carHudLabel(id));
+    const seq = ++this.carLoadSeq;
+    const cached = isCarCached(id);
+    if (!cached) {
+      this.hud.setCarLoading(true);
+      this.garage.setLoading(id);
+    }
+    try {
+      const visual = await getCarVisual(id);
+      if (seq !== this.carLoadSeq) return;
+      if (visual !== this.player.visual) {
+        this.scene.remove(this.player.visual.group);
+        this.player.visual = visual;
+        this.scene.add(visual.group);
+        // GLB PBR materials need the sky environment to pick up reflections.
+        this.scene.environment = this.envTexture;
+        this.effects.reset();
+      }
+    } catch (err) {
+      console.error(`Gagal memuat model mobil ${id}`, err);
+      if (seq === this.carLoadSeq) this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
+    } finally {
+      if (seq === this.carLoadSeq) {
+        this.hud.setCarLoading(false);
+        this.garage.setLoading(null);
+      }
+    }
   }
 
   private surfaceSummary(): string {

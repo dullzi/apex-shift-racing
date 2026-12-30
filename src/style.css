@@ -1089,3 +1089,216 @@ kbd {
 .home-panel .pause-hint {
   margin-top: 18px !important;
 }
+/* --- GLB garage / car selector --- */
+.chip.loading {
+  color: var(--amber);
+  border-color: rgba(255, 195, 74, 0.45);
+  animation: garage-loading-pulse 1s ease-in-out infinite;
+}
+
+.chip.loading.hidden {
+  display: none;
+}
+
+@keyframes garage-loading-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+#garage {
+  background: rgba(3, 4, 10, 0.82);
+  backdrop-filter: blur(10px);
+  z-index: 20;
+}
+
+.garage-panel {
+  width: min(1180px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 24px 28px 26px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(14, 19, 36, 0.94), rgba(6, 9, 18, 0.94));
+  border: 1px solid var(--panel-border-strong);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.garage-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.garage-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--magenta);
+}
+
+.garage-panel h1 {
+  margin: 4px 0 6px;
+  font-size: 30px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  text-shadow: 0 0 22px rgba(61, 242, 255, 0.45);
+}
+
+.garage-panel p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.garage-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.garage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 14px 11px;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background: rgba(10, 14, 27, 0.78);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.15s ease;
+}
+
+.garage-card:hover,
+.garage-card.focused {
+  border-color: rgba(61, 242, 255, 0.55);
+  transform: translateY(-2px);
+}
+
+.garage-card.selected {
+  border-color: var(--cyan);
+  box-shadow: 0 0 24px rgba(61, 242, 255, 0.28), inset 0 0 0 1px rgba(61, 242, 255, 0.35);
+}
+
+.garage-card.loading {
+  border-color: var(--amber);
+}
+
+.gc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gc-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.gc-class {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: rgba(61, 242, 255, 0.14);
+  color: var(--cyan);
+  border: 1px solid rgba(61, 242, 255, 0.35);
+}
+
+.gc-class.class-Splus {
+  background: rgba(255, 59, 212, 0.16);
+  color: var(--magenta);
+  border-color: rgba(255, 59, 212, 0.45);
+}
+
+.gc-class.class-A {
+  background: rgba(255, 195, 74, 0.16);
+  color: var(--amber);
+  border-color: rgba(255, 195, 74, 0.45);
+}
+
+.gc-name {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.gc-model {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  min-height: 27px;
+}
+
+.gc-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.gc-stat {
+  display: grid;
+  grid-template-columns: 68px 1fr 24px;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.gc-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.gc-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+}
+
+.gc-stat-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gc-foot {
+  margin-top: 4px;
+  min-height: 14px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.garage-card.loading .gc-status {
+  color: var(--amber);
+}
+
+@media (max-width: 980px) {
+  .garage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
