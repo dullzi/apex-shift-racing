@@ -125,6 +125,16 @@ body {
   backdrop-filter: blur(6px);
 }
 
+.chip.sound {
+  color: var(--cyan);
+  border-color: rgba(61, 242, 255, 0.35);
+}
+
+.chip.sound.muted {
+  color: var(--amber);
+  border-color: rgba(255, 195, 74, 0.45);
+}
+
 /* --- diagnostics overlay (F3, hidden by default) --- */
 .diag {
   padding: 9px 12px 8px;
