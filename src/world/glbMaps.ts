@@ -46,6 +46,8 @@ export interface GlbMapDef {
   accent2: string;
   config: unknown;
   theme: MapAtmosphere;
+  /** Mesh-node name pattern of the drivable road inside the GLB. */
+  roadPattern: RegExp;
 }
 
 type Vec3 = [number, number, number];
@@ -242,25 +244,26 @@ interface MapEntry {
   accent: string;
   accent2: string;
   config: unknown;
+  roadPattern: RegExp;
 }
 
 const ENTRIES: MapEntry[] = [
-  { id: 'alpine_village_track', name: 'Alpine Village', subtitle: 'Desa pegunungan · danau & salju', difficulty: 'Sedang', laps: 3, glb: 'alpine_village_track.glb', accent: '#7fd8ff', accent2: '#3a7bff', config: alpineCfg },
-  { id: 'arctic_outpost', name: 'Arctic Outpost', subtitle: 'Pos glasial · es & angin salju', difficulty: 'Sulit', laps: 3, glb: 'arctic_outpost.glb', accent: '#8fe8ff', accent2: '#4a6cff', config: arcticCfg },
-  { id: 'coastal_highway', name: 'Coastal Highway', subtitle: 'Jalan pesisir · tebing & pasar', difficulty: 'Mudah', laps: 2, glb: 'coastal_highway.glb', accent: '#ffc36a', accent2: '#ff6a3d', config: coastalCfg },
-  { id: 'desert_canyon_run', name: 'Desert Canyon', subtitle: 'Ngarai merah · tikungan cepat', difficulty: 'Sedang', laps: 3, glb: 'desert_canyon_run.glb', accent: '#ffb04a', accent2: '#ff5a3c', config: desertCfg },
-  { id: 'dragon_citadel', name: 'Dragon Citadel', subtitle: 'Benteng naga · koloseum runtuh', difficulty: 'Sulit', laps: 3, glb: 'dragon_citadel.glb', accent: '#ff7a4a', accent2: '#c22b2b', config: dragonCitadelCfg },
-  { id: 'dragon_hoard', name: "Dragon's Hoard", subtitle: 'Lembah obsidian · sarang naga', difficulty: 'Sulit', laps: 2, glb: 'dragon_hoard.glb', accent: '#ff9a4a', accent2: '#ff3b6b', config: dragonHoardCfg },
-  { id: 'harbor_terminal', name: 'Harbor Terminal', subtitle: 'Pelabuhan malam · dermaga basah', difficulty: 'Sedang', laps: 3, glb: 'harbor_terminal.glb', accent: '#5ad8ff', accent2: '#2a6bff', config: harborCfg },
-  { id: 'isekai_battlefield', name: 'Isekai Battlefield', subtitle: 'Medan perang fantasi · desa & benteng', difficulty: 'Sedang', laps: 3, glb: 'isekai_battlefield.glb', accent: '#ffd36a', accent2: '#ff5a8a', config: isekaiCfg },
-  { id: 'kyoto_track', name: 'Kyoto Old Town', subtitle: 'Kota tua · kuil & lentera', difficulty: 'Sulit', laps: 4, glb: 'kyoto_track.glb', accent: '#ff8a5a', accent2: '#ff3b7a', config: kyotoCfg },
-  { id: 'map-gunung', name: 'Gunung Pass', subtitle: 'Jalur gunung · gua & tebing', difficulty: 'Sulit', laps: 2, glb: 'map-gunung.glb', accent: '#9dff8a', accent2: '#2fbf8f', config: gunungCfg },
-  { id: 'map-pantai-lengkap', name: 'Pantai Lengkap', subtitle: 'Sirkuit pantai · jembatan & tikungan', difficulty: 'Mudah', laps: 2, glb: 'map-pantai-lengkap.glb', accent: '#6fe8ff', accent2: '#2e97ff', config: pantaiCfg },
-  { id: 'quarry_labyrinth', name: 'Quarry Labyrinth', subtitle: 'Tambang terbengkalai · labirin batu', difficulty: 'Sulit', laps: 2, glb: 'quarry_labyrinth.glb', accent: '#d8a86a', accent2: '#8a5a3a', config: quarryCfg },
-  { id: 'rainforest_track', name: 'Rainforest Circuit', subtitle: 'Hutan tropis · pura kuno', difficulty: 'Sedang', laps: 3, glb: 'rainforest_track.glb', accent: '#8dff8a', accent2: '#2fa86a', config: rainforestCfg },
-  { id: 'skyreach_sanctum', name: 'Skyreach Sanctum', subtitle: 'Sanctum melayang · kristal & awan', difficulty: 'Sulit', laps: 3, glb: 'skyreach_sanctum.glb', accent: '#b8d8ff', accent2: '#8a7aff', config: skyreachCfg },
-  { id: 'sunken_dam', name: 'Sunken Dam', subtitle: 'Metro terendam · bendungan banjir', difficulty: 'Sedang', laps: 2, glb: 'sunken_dam.glb', accent: '#6ad8e8', accent2: '#2a7abf', config: sunkenDamCfg },
-  { id: 'times-square', name: 'Times Square', subtitle: 'Kota neon · lampu & papan reklame', difficulty: 'Mudah', laps: 3, glb: 'times-square.glb', accent: '#ffcf6a', accent2: '#ff3b8a', config: timesSquareCfg },
+  { id: 'alpine_village_track', name: 'Alpine Village', subtitle: 'Desa pegunungan · danau & salju', difficulty: 'Sedang', laps: 3, glb: 'alpine_village_track.glb', accent: '#7fd8ff', accent2: '#3a7bff', config: alpineCfg, roadPattern: /^Static_road_asphalt$/ },
+  { id: 'arctic_outpost', name: 'Arctic Outpost', subtitle: 'Pos glasial · es & angin salju', difficulty: 'Sulit', laps: 3, glb: 'arctic_outpost.glb', accent: '#8fe8ff', accent2: '#4a6cff', config: arcticCfg, roadPattern: /^(MainTrack|Shortcuts)_packed_snow$/ },
+  { id: 'coastal_highway', name: 'Coastal Highway', subtitle: 'Jalan pesisir · tebing & pasar', difficulty: 'Mudah', laps: 2, glb: 'coastal_highway.glb', accent: '#ffc36a', accent2: '#ff6a3d', config: coastalCfg, roadPattern: /^Road_road_asphalt$/ },
+  { id: 'desert_canyon_run', name: 'Desert Canyon', subtitle: 'Ngarai merah · tikungan cepat', difficulty: 'Sedang', laps: 3, glb: 'desert_canyon_run.glb', accent: '#ffb04a', accent2: '#ff5a3c', config: desertCfg, roadPattern: /^Road_Asphalt$/ },
+  { id: 'dragon_citadel', name: 'Dragon Citadel', subtitle: 'Benteng naga · koloseum runtuh', difficulty: 'Sulit', laps: 3, glb: 'dragon_citadel.glb', accent: '#ff7a4a', accent2: '#c22b2b', config: dragonCitadelCfg, roadPattern: /^Road(__0)?$/ },
+  { id: 'dragon_hoard', name: "Dragon's Hoard", subtitle: 'Lembah obsidian · sarang naga', difficulty: 'Sulit', laps: 2, glb: 'dragon_hoard.glb', accent: '#ff9a4a', accent2: '#ff3b6b', config: dragonHoardCfg, roadPattern: /^COL_Road(__0)?$/ },
+  { id: 'harbor_terminal', name: 'Harbor Terminal', subtitle: 'Pelabuhan malam · dermaga basah', difficulty: 'Sedang', laps: 3, glb: 'harbor_terminal.glb', accent: '#5ad8ff', accent2: '#2a6bff', config: harborCfg, roadPattern: /^Road__0$/ },
+  { id: 'isekai_battlefield', name: 'Isekai Battlefield', subtitle: 'Medan perang fantasi · desa & benteng', difficulty: 'Sedang', laps: 3, glb: 'isekai_battlefield.glb', accent: '#ffd36a', accent2: '#ff5a8a', config: isekaiCfg, roadPattern: /^COL_Road(__0)?$/ },
+  { id: 'kyoto_track', name: 'Kyoto Old Town', subtitle: 'Kota tua · kuil & lentera', difficulty: 'Sulit', laps: 4, glb: 'kyoto_track.glb', accent: '#ff8a5a', accent2: '#ff3b7a', config: kyotoCfg, roadPattern: /^ROAD_(asphalt|cobble|bridge)_\d+$/ },
+  { id: 'map-gunung', name: 'Gunung Pass', subtitle: 'Jalur gunung · gua & tebing', difficulty: 'Sulit', laps: 2, glb: 'map-gunung.glb', accent: '#9dff8a', accent2: '#2fbf8f', config: gunungCfg, roadPattern: /^Road$/ },
+  { id: 'map-pantai-lengkap', name: 'Pantai Lengkap', subtitle: 'Sirkuit pantai · jembatan & tikungan', difficulty: 'Mudah', laps: 2, glb: 'map-pantai-lengkap.glb', accent: '#6fe8ff', accent2: '#2e97ff', config: pantaiCfg, roadPattern: /^(Road|Bridge)(__0)?$/ },
+  { id: 'quarry_labyrinth', name: 'Quarry Labyrinth', subtitle: 'Tambang terbengkalai · labirin batu', difficulty: 'Sulit', laps: 2, glb: 'quarry_labyrinth.glb', accent: '#d8a86a', accent2: '#8a5a3a', config: quarryCfg, roadPattern: /^COL_Road(__0)?$/ },
+  { id: 'rainforest_track', name: 'Rainforest Circuit', subtitle: 'Hutan tropis · pura kuno', difficulty: 'Sedang', laps: 3, glb: 'rainforest_track.glb', accent: '#8dff8a', accent2: '#2fa86a', config: rainforestCfg, roadPattern: /^COL_Road(__0)?$/ },
+  { id: 'skyreach_sanctum', name: 'Skyreach Sanctum', subtitle: 'Sanctum melayang · kristal & awan', difficulty: 'Sulit', laps: 3, glb: 'skyreach_sanctum.glb', accent: '#b8d8ff', accent2: '#8a7aff', config: skyreachCfg, roadPattern: /^COL_Road(__0)?$/ },
+  { id: 'sunken_dam', name: 'Sunken Dam', subtitle: 'Metro terendam · bendungan banjir', difficulty: 'Sedang', laps: 2, glb: 'sunken_dam.glb', accent: '#6ad8e8', accent2: '#2a7abf', config: sunkenDamCfg, roadPattern: /^Road_\d+__0$/ },
+  { id: 'times-square', name: 'Times Square', subtitle: 'Kota neon · lampu & papan reklame', difficulty: 'Mudah', laps: 3, glb: 'times-square.glb', accent: '#ffcf6a', accent2: '#ff3b8a', config: timesSquareCfg, roadPattern: /^Road$/ },
 ];
 
 export const GLB_MAPS: GlbMapDef[] = ENTRIES.map((e) => {
@@ -275,6 +278,7 @@ export const GLB_MAPS: GlbMapDef[] = ENTRIES.map((e) => {
     accent: e.accent,
     accent2: e.accent2,
     config: e.config,
+    roadPattern: e.roadPattern,
     theme: deriveTheme(e.id, e.name, cfg, e.accent, e.accent2),
   };
 });
@@ -323,6 +327,58 @@ function resample(points: RawSample[], count: number, closed: boolean, startOffs
 const CURVATURE_SCALE = 1.5;
 const trackCache = new Map<string, TrackData>();
 
+/** Geometry measured from the GLB road meshes once the map has loaded. */
+export interface GlbRoadMetrics {
+  /** Barrier line lateral offset (m) per centerline sample, flush with the visible road edge. */
+  barrierOffsets: number[];
+  /** Visible road height (m) per centerline sample. */
+  roadY: number[];
+  /** Median road half-width (m), used by AI / checkpoints / HUD. */
+  halfWidth: number;
+}
+
+const roadOverrides = new Map<string, GlbRoadMetrics>();
+const roadSurfaces = new Map<string, { positions: Float32Array; indices: Uint32Array }>();
+
+export function getGlbRoadMetrics(id: string): GlbRoadMetrics | undefined {
+  return roadOverrides.get(id);
+}
+
+export function getGlbRoadSurface(id: string): { positions: Float32Array; indices: Uint32Array } | undefined {
+  return roadSurfaces.get(id);
+}
+
+/** Store the measured GLB road metrics; updates the cached TrackData in place. */
+export function applyGlbRoadMetrics(
+  id: string,
+  road: { positions: Float32Array; indices: Uint32Array },
+  metrics: GlbRoadMetrics,
+): void {
+  roadSurfaces.set(id, road);
+  roadOverrides.set(id, metrics);
+  const cached = trackCache.get(id);
+  if (cached) {
+    cached.halfWidth = metrics.halfWidth;
+    cached.barrierOffsets = metrics.barrierOffsets;
+    cached.roadY = metrics.roadY;
+    const near = (x: number, z: number) => {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < cached.samples.length; i++) {
+        const p = cached.samples[i].pos;
+        const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+    for (const g of cached.grid) g.pos.y = metrics.roadY[near(g.pos.x, g.pos.z)] + 0.75;
+    for (const cp of cached.checkpoints) cp.pos.y = metrics.roadY[near(cp.pos.x, cp.pos.z)];
+  }
+}
+
 export function buildGlbTrackData(id: string): TrackData {
   const cached = trackCache.get(id);
   if (cached) return cached;
@@ -344,9 +400,11 @@ export function buildGlbTrackData(id: string): TrackData {
   // Densify if the source is coarse; resample already does linear interpolation.
   const length = rawLength;
   const ds = length / SAMPLE_COUNT;
-  // Slightly generous shoulder (AABB still fits the modelled road + kerb): the arcade AI and
-  // 2 m wide cars need a little extra room on the tightest villages/hairpins.
-  const halfWidth = Math.max(5.0, (cfg.width / 2) * 1.22);
+  // Until the GLB road mesh has been measured, fall back to the config width with a shoulder;
+  // once loaded, applyGlbRoadMetrics replaces this with the real road edge per sample.
+  const configuredHalfWidth = Math.max(5.0, (cfg.width / 2) * 1.22);
+  const override = roadOverrides.get(id);
+  const halfWidth = override?.halfWidth ?? configuredHalfWidth;
 
   const samples: TrackSample[] = [];
   let minX = Infinity;
@@ -410,6 +468,8 @@ export function buildGlbTrackData(id: string): TrackData {
     shortcut: null,
     bounds: { minX, maxX, minZ, maxZ },
     barrierStep: 1.6,
+    barrierOffsets: override?.barrierOffsets,
+    roadY: override?.roadY,
   };
 
   const lateral = Math.max(1.6, Math.min(2.6, halfWidth * 0.45));

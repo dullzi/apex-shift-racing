@@ -168,6 +168,10 @@ export interface TrackData {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Optional shorter barrier collider segments for tight GLB circuits. */
   barrierStep?: number;
+  /** Per-sample barrier lateral offset measured from the GLB road edge (GLB circuits only). */
+  barrierOffsets?: number[];
+  /** Per-sample visible road height measured from the GLB road mesh (GLB circuits only). */
+  roadY?: number[];
 }
 
 function jumpElevation(jump: { from: number; to: number; height: number }, s: number): number {
@@ -444,7 +448,23 @@ function grassBay(track: TrackData, s: number): number {
 }
 
 export function barrierOffsetAt(track: TrackData, s: number): number {
+  if (track.barrierOffsets) {
+    const n = track.barrierOffsets.length;
+    const i = ((Math.round(wrapS(track, s) / track.ds) % n) + n) % n;
+    return track.barrierOffsets[i] + GRASS_WIDTH * grassBay(track, s);
+  }
   return track.halfWidth + BARRIER_OFFSET + GRASS_WIDTH * grassBay(track, s);
+}
+
+/** Height of the drivable surface at arc-length s (GLB-measured when available). */
+export function roadHeightAt(track: TrackData, s: number): number {
+  const sample = sampleAtDistance(track, s);
+  return track.roadY ? track.roadY[sample.index] ?? sample.pos.y : sample.pos.y;
+}
+
+export interface RoadMesh {
+  positions: Float32Array;
+  indices: Uint32Array;
 }
 
 /** Distance from a world point to the gravel shortcut centreline (meters). */
@@ -574,19 +594,33 @@ function buildShortcutRibbon(track: TrackData, samplesCount = 90): THREE.BufferG
 
 const colliderQuatYaw = (yaw: number) => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
 
-export function addTrackColliders(world: RAPIER.World, track: TrackData, surfaces: SurfaceRegistry): void {
+export function addTrackColliders(
+  world: RAPIER.World,
+  track: TrackData,
+  surfaces: SurfaceRegistry,
+  roadMesh?: RoadMesh,
+): void {
   const n = track.samples.length;
 
-  // --- Road surface, one trimesh per surface range -----------------------
-  for (const range of track.roadRanges) {
-    const geo = buildRoadStrip(track, range.fromIndex, range.toIndex, 12);
-    const pos = geo.getAttribute('position').array as Float32Array;
-    const idx = geo.getIndex()!.array as ArrayLike<number>;
+  // --- Road surface ------------------------------------------------------
+  // GLB circuits collide with the visible road mesh itself, so wheels touch exactly the
+  // asphalt the player sees; the centerline ribbon stays as the procedural fallback.
+  if (roadMesh) {
     const collider = world.createCollider(
-      RAPIER.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx)).setFriction(1.0).setRestitution(0.02),
+      RAPIER.ColliderDesc.trimesh(roadMesh.positions, roadMesh.indices).setFriction(1.0).setRestitution(0.02),
     );
-    surfaces.set(collider.handle, range.surface);
-    geo.dispose();
+    surfaces.set(collider.handle, 'asphalt');
+  } else {
+    for (const range of track.roadRanges) {
+      const geo = buildRoadStrip(track, range.fromIndex, range.toIndex, 12);
+      const pos = geo.getAttribute('position').array as Float32Array;
+      const idx = geo.getIndex()!.array as ArrayLike<number>;
+      const collider = world.createCollider(
+        RAPIER.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx)).setFriction(1.0).setRestitution(0.02),
+      );
+      surfaces.set(collider.handle, range.surface);
+      geo.dispose();
+    }
   }
 
   // --- Ground (grass) under and around the whole circuit -----------------
@@ -630,13 +664,16 @@ export function addTrackColliders(world: RAPIER.World, track: TrackData, surface
     const yaw = Math.atan2(dir.x, dir.z);
     const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     const inTunnel = midS >= track.tunnel.from && midS <= track.tunnel.to;
-    const halfH = inTunnel ? 3.0 : 0.7;
+    // GLB circuits can bank by over a metre across the road, so the wall starts below the
+    // centreline surface and rises well above the raised edge instead of ending at rim height.
+    const halfH = inTunnel ? 3.0 : track.roadY ? 2.6 : 0.7;
     const offset = barrierOffsetAt(track, midS) + 0.3;
+    const baseY = track.roadY ? (track.roadY[i] ?? mid.y) : mid.y;
+    const cy = track.roadY ? baseY + (inTunnel ? 3.3 : 1.0) : baseY + 0.7;
     for (const side of [-1, 1]) {
       const cx = mid.x + right.x * side * offset;
       const cz = mid.z + right.z * side * offset;
       if (isBarrierGap(track, cx, cz)) continue;
-      const cy = mid.y + halfH;
       const collider = world.createCollider(
         RAPIER.ColliderDesc.cuboid(0.34, halfH, len / 2 + (tightBarriers ? 0.25 : 0.7))
           .setTranslation(cx, cy, cz)

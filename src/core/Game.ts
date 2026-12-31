@@ -15,6 +15,7 @@ import {
   nearestSampleIndex,
   barrierOffsetAt,
   distanceToShortcut,
+  roadHeightAt,
   CHECKPOINT_COUNT,
   type TrackData,
   type SceneLights,
@@ -22,8 +23,18 @@ import {
 import { createCheckpoints, type CheckpointSystem } from '../world/checkpoints';
 import { createNightEnvironmentTexture } from '../world/environment';
 import { AutoExposure } from '../graphics/autoExposure';
-import { GLB_MAP_ORDER, glbMapDef, glbMapTheme, type GlbMapDef, type MapAtmosphere } from '../world/glbMaps';
+import {
+  GLB_MAP_ORDER,
+  glbMapDef,
+  glbMapTheme,
+  applyGlbRoadMetrics,
+  getGlbRoadSurface,
+  type GlbMapDef,
+  type MapAtmosphere,
+} from '../world/glbMaps';
 import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
+import { computeGlbRoadMetrics } from '../world/glbRoad';
+import { PhysicsDebugOverlay } from '../world/physicsDebug';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
@@ -160,6 +171,7 @@ export class Game {
   private readonly autoExposure: AutoExposure;
   private readonly stepFrom = new THREE.Vector3();
   private readonly stepTo = new THREE.Vector3();
+  private readonly debugOverlay: PhysicsDebugOverlay;
 
   private paused = false;
   home = false;
@@ -214,7 +226,7 @@ export class Game {
 
     this.surfaces = new SurfaceRegistry();
     this.track = buildTrackData(this.mapId);
-    addTrackColliders(this.world, this.track, this.surfaces);
+    addTrackColliders(this.world, this.track, this.surfaces, getGlbRoadSurface(this.mapId));
     this.checkpoints = createCheckpoints(this.track);
     void this.loadMapVisual();
 
@@ -227,6 +239,7 @@ export class Game {
     this.vehicle = this.player.vehicle;
 
     this.effects = new DriveEffects(this.scene);
+    this.debugOverlay = new PhysicsDebugOverlay(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.cameraRig.camera);
@@ -515,7 +528,7 @@ export class Game {
   private resetToCheckpoint() {
     const cp = this.track.checkpoints[this.race.lastCheckpoint];
     const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
-    this.vehicle.reset(cp.pos.x, cp.pos.y + 0.75, cp.pos.z, yaw);
+    this.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
     this.race.wrongWay = false;
     this.race.wrongWayTimer = 0;
     this.afterTeleport();
@@ -558,6 +571,10 @@ export class Game {
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
+    if (this.input.wasPressed('F4')) {
+      this.debugOverlay.toggle();
+      this.hud.flashNotice(`Debug fisika: ${this.debugOverlay.visible ? 'ON' : 'OFF'}`);
+    }
     if (this.input.wasPressed('KeyP')) {
       const next = GLB_MAP_ORDER[(GLB_MAP_ORDER.indexOf(this.mapId) + 1) % GLB_MAP_ORDER.length];
       this.setMap(next);
@@ -652,7 +669,12 @@ export class Game {
       this.mapVisual.dispose();
       this.mapVisual = null;
     }
+    this.rebuildWorld(def);
+    void this.loadMapVisual();
+  }
 
+  /** Rebuild physics world, colliders and racers for the active map, keeping the map visual. */
+  private rebuildWorld(def: GlbMapDef) {
     for (const r of this.racers) {
       this.scene.remove(r.visual.group);
       disposeCarMesh(r.visual);
@@ -664,9 +686,8 @@ export class Game {
     this.world.timestep = FIXED_DT;
     this.surfaces = new SurfaceRegistry();
     this.track = buildTrackData(def.id);
-    addTrackColliders(this.world, this.track, this.surfaces);
+    addTrackColliders(this.world, this.track, this.surfaces, getGlbRoadSurface(def.id));
     this.applyMapAtmosphere(def.theme);
-    void this.loadMapVisual();
     this.checkpoints = createCheckpoints(this.track);
     this.hud.setTrack(this.track);
 
@@ -697,6 +718,15 @@ export class Game {
       }
       this.mapVisual = visual;
       this.scene.add(visual.group);
+      if (visual.road && !getGlbRoadSurface(def.id)) {
+        // Measure the visible road so colliders match the GLB road/barriers, then rebuild
+        // physics + racers against it (the map visual we just loaded is kept).
+        applyGlbRoadMetrics(def.id, visual.road, computeGlbRoadMetrics(visual.road, this.track));
+        if (this.mapId === def.id) {
+          this.rebuildWorld(def);
+          if (this.screen === 'race') this.restartRace();
+        }
+      }
     } catch (err) {
       console.error(`Gagal memuat peta ${def.id}`, err);
       if (seq === this.mapLoadSeq) {
@@ -791,8 +821,25 @@ ${parts[2]}   ${parts[3]}`;
       inputs.push(input);
     }
 
-    for (let i = 0; i < this.racers.length; i++) this.racers[i].vehicle.step(dt, inputs[i]);
-    this.world.step();
+    const fast = this.racers.map((r) => {
+      const lv = r.vehicle.body.linvel();
+      return Math.hypot(lv.x, lv.z) > 45;
+    });
+    const fastest = this.racers.reduce((m, r, i) => {
+      const lv = r.vehicle.body.linvel();
+      return fast[i] ? Math.max(m, Math.hypot(lv.x, lv.z)) : m;
+    }, 0);
+    // NOS-speed cars sub-step so one 1/60 s step cannot skip a barrier edge or road seam.
+    const subSteps = fastest > 70 ? 3 : fastest > 45 ? 2 : 1;
+    const subDt = dt / subSteps;
+    this.world.timestep = subDt;
+    for (let k = 0; k < subSteps; k++) {
+      for (let i = 0; i < this.racers.length; i++) {
+        if (k > 0 && !fast[i]) continue;
+        this.racers[i].vehicle.step(subDt, inputs[i]);
+      }
+      this.world.step();
+    }
 
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
@@ -832,7 +879,15 @@ ${parts[2]}   ${parts[3]}`;
     const sm = this.track.samples[prog.index];
     const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
     const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
-    const onTrack = Math.abs(lat) <= barrierOffsetAt(this.track, prog.s) + 3 || nearShortcut;
+    const limit = barrierOffsetAt(this.track, prog.s);
+    const onTrack = Math.abs(lat) <= limit + 3 || nearShortcut;
+    const roadY = this.track.roadY?.[prog.index] ?? sm.pos.y;
+    if (!onTrack && (Math.abs(lat) > limit + 8 || p.y < roadY - 5)) {
+      this.outOfBoundsTime = 0;
+      this.resetToCheckpoint();
+      this.hud.flashNotice('Kembali ke lintasan');
+      return;
+    }
     if (onTrack) {
       this.outOfBoundsTime = 0;
       return;
@@ -1008,6 +1063,14 @@ ${parts[2]}   ${parts[3]}`;
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
     this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
     this.cameraRig.update(dt, this.vehicle);
+    this.debugOverlay.update(
+      this.track,
+      this.world,
+      this.vehicle.body,
+      this.player.renderPos,
+      this.player.renderQuat,
+      this.player.hintIndex,
+    );
     this.hud.setLookingBack(this.cameraRig.lookingBack);
     this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
