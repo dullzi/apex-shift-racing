@@ -19,6 +19,7 @@
  * @property {CarStats} stats
  * @property {number} rotationOffset Y rotation (radians) so the model faces +Z (track forward)
  * @property {number} targetLength Normalized overall length in world units
+ * @property {number} targetHeight Normalized overall height in world units (uniformly scaled)
  * @property {Record<string, number>} [materialColors] fallback colours for untextured meshes
  */
 
@@ -34,7 +35,8 @@ export const CAR_CONFIGS = [
     year: 2011,
     stats: { topSpeed: 92, accel: 88, handling: 78, nitro: 85 },
     rotationOffset: 0,
-    targetLength: 4.7,
+    targetLength: 5.59,
+    targetHeight: 1.15,
   },
   {
     id: 'c63-dtm',
@@ -46,7 +48,8 @@ export const CAR_CONFIGS = [
     year: 2017,
     stats: { topSpeed: 84, accel: 86, handling: 90, nitro: 80 },
     rotationOffset: 0,
-    targetLength: 4.7,
+    targetLength: 5.03,
+    targetHeight: 1.25,
   },
   {
     id: 'amg-gt3',
@@ -58,7 +61,8 @@ export const CAR_CONFIGS = [
     year: 2020,
     stats: { topSpeed: 86, accel: 82, handling: 88, nitro: 82 },
     rotationOffset: 0,
-    targetLength: 4.7,
+    targetLength: 4.76,
+    targetHeight: 1.28,
   },
   {
     id: 'amg-gt-black-series',
@@ -70,7 +74,8 @@ export const CAR_CONFIGS = [
     year: 2021,
     stats: { topSpeed: 88, accel: 84, handling: 76, nitro: 78 },
     rotationOffset: 0,
-    targetLength: 4.7,
+    targetLength: 4.70,
+    targetHeight: 1.32,
   },
   {
     id: 'w17',
@@ -82,7 +87,8 @@ export const CAR_CONFIGS = [
     year: 2026,
     stats: { topSpeed: 100, accel: 100, handling: 96, nitro: 92 },
     rotationOffset: 0,
-    targetLength: 5.2,
+    targetLength: 4.40,
+    targetHeight: 0.98,
   },
   {
     id: 'slk55',
@@ -94,7 +100,8 @@ export const CAR_CONFIGS = [
     year: 2012,
     stats: { topSpeed: 66, accel: 68, handling: 70, nitro: 60 },
     rotationOffset: 0,
-    targetLength: 4.5,
+    targetLength: 4.10,
+    targetHeight: 1.30,
   },
   {
     id: 'old-rusty',
@@ -106,7 +113,8 @@ export const CAR_CONFIGS = [
     year: 1957,
     stats: { topSpeed: 42, accel: 38, handling: 44, nitro: 35 },
     rotationOffset: 0,
-    targetLength: 4.8,
+    targetLength: 5.11,
+    targetHeight: 1.30,
   },
   {
     id: 'stylized',
@@ -118,7 +126,8 @@ export const CAR_CONFIGS = [
     year: 2024,
     stats: { topSpeed: 60, accel: 58, handling: 64, nitro: 55 },
     rotationOffset: Math.PI / 2,
-    targetLength: 4.5,
+    targetLength: 3.95,
+    targetHeight: 1.55,
     materialColors: { body: 0x4f8ef7, wheels: 0x181a21 },
   },
 ];

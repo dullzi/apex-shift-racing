@@ -305,10 +305,12 @@ Screenshot: `node scripts/shot-car.mjs` (5 sudut), `node scripts/cars4.mjs` (4 t
 
 ### Mobil GLB (`src/graphics/glbCars.ts`, `src/graphics/carsConfig.js`, `src/ui/garage.ts`)
 
-- 8 file `.glb` di `assets/` dimuat dengan `GLTFLoader` (tanpa Draco) dan dipakai sebagai mobil pemain:
+- 8 file `.glb` di `assets/cars/cars/` dimuat dengan `GLTFLoader` (tanpa Draco) dan dipakai sebagai mobil pemain:
   Silver Lightning Concept, C 63 AMG DTM, AMG GT3, AMG GT Black Series, Mercedes W17, SLK 55 AMG,
-  Old Rusty, Stylized Street. Semua sudah diorientasikan ke +Z, diskalakan ke panjang nyata
-  (4,5–5,2 m), dan ditempel ke permukaan jalan (offset `BODY_ORIGIN_HEIGHT`).
+  Old Rusty, Stylized Street. Semua sudah diorientasikan ke +Z, diskalakan **uniform** ke target
+  panjang + tinggi (`targetLength`/`targetHeight` di `carsConfig.js`; denah asli yang terlalu gepeng
+  ditentukan skalanya oleh `targetHeight`), lalu ditempel ke permukaan jalan (offset `BODY_ORIGIN_HEIGHT`).
+  Model skinned (SLK 55) di-clone dengan `SkeletonUtils.clone` agar bodi tetap terlihat.
 - Pilih lewat tombol **Pilih Mobil** di menu utama (sebelum balapan) — klik kartu / tombol `1`–`8` / `←` `→` + `Enter`;
   model di-cache per id dan indikator "Memuat model…" muncul saat pertama kali dimuat. Saat balapan berlangsung mobil tidak bisa diganti.
 - Material asli dipertahankan (tekstur + PBR), `envMapIntensity` 1.5 supaya mengkilap di lingkungan

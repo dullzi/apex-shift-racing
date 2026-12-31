@@ -172,6 +172,7 @@ export class MenuFlow {
   private pendingTrackFix = false;
   private versusP1: string;
   private versusP2: string;
+  private hidden = true;
 
   constructor(state: LobbyState, callbacks: MenuCallbacks) {
     this.state = { ...state };
@@ -418,6 +419,7 @@ export class MenuFlow {
     rb.addEventListener('change', () => this.cb.onRubberBand(rb.checked));
 
     window.addEventListener('keydown', (e) => {
+      if (this.hidden) return;
       const visible = this.screenName;
       if (visible === 'home' || visible === 'goodbye') {
         const buttons = Array.from(this.screens[visible].querySelectorAll<HTMLElement>('button'));
@@ -760,6 +762,7 @@ export class MenuFlow {
   }
 
   setHidden(hidden: boolean) {
+    this.hidden = hidden;
     this.root.classList.toggle('hidden', hidden);
   }
 }
