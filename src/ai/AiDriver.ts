@@ -149,6 +149,9 @@ export class AiDriver {
   private hintIndex = -1;
   private stuckTime = 0;
   private flipTime = 0;
+  private wedgeTime = 0;
+  private unstickTimer = 0;
+  private unstickSteer = 0;
 
   private mistakeType: 'none' | 'wobble' | 'lift' | 'brakeTap' = 'none';
   private mistakeTime = 0;
@@ -212,6 +215,8 @@ export class AiDriver {
     this.hintIndex = -1;
     this.stuckTime = 0;
     this.flipTime = 0;
+    this.wedgeTime = 0;
+    this.unstickTimer = 0;
     this.mistakeType = 'none';
     this.mistakeTime = 0;
     this.mistakeCooldown = 2;
@@ -325,6 +330,14 @@ export class AiDriver {
     input.steer = 0;
     input.handbrake = false;
     input.nitro = false;
+
+    // --- Recovery: back out of a wall wedge before the stuck reset fires ----
+    if (this.unstickTimer > 0) {
+      this.unstickTimer -= dt;
+      input.brake = 1;
+      input.steer = this.unstickSteer;
+      return input;
+    }
 
     // --- Recovery: stuck or flipped -------------------------------------
     if (!race.finished) {
@@ -473,6 +486,18 @@ export class AiDriver {
     input.throttle = clamp(throttle, 0, 1);
     input.brake = clamp(brake, 0, 1);
     input.steer = steer;
+
+    // Wedged against a wall with the throttle planted: reverse briefly to get free.
+    if (speed < 1 && input.throttle > 0.3 && input.brake < 0.1) {
+      this.wedgeTime += dt;
+      if (this.wedgeTime > 0.45) {
+        this.wedgeTime = 0;
+        this.unstickTimer = 0.9;
+        this.unstickSteer = steer !== 0 ? -Math.sign(steer) : 0;
+      }
+    } else {
+      this.wedgeTime = 0;
+    }
 
     // --- Drift + nitro (difficulty-tuned) --------------------------------
     const tuning = DIFFICULTY_TUNING[this.difficulty];

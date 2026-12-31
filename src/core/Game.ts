@@ -9,7 +9,6 @@ import { VEHICLE_CONFIG } from '../vehicle/config';
 import {
   buildTrackData,
   addTrackColliders,
-  createTrackVisuals,
   createSceneLights,
   progressAt,
   nearestSampleIndex,
@@ -20,8 +19,9 @@ import {
   type SceneLights,
 } from '../world/track';
 import { createCheckpoints, type CheckpointSystem } from '../world/checkpoints';
-import { createCityEnvironment, createNightEnvironmentTexture, type CityEnvironment } from '../world/environment';
-import { MAP_ORDER, mapTheme, type MapId, type MapTheme } from '../world/mapThemes';
+import { createNightEnvironmentTexture } from '../world/environment';
+import { GLB_MAP_ORDER, glbMapDef, glbMapTheme, type GlbMapDef, type MapAtmosphere } from '../world/glbMaps';
+import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
@@ -65,7 +65,7 @@ const PLAYER_SLOT = 3;
 function loadLobby(): LobbyState {
   const fallback: LobbyState = {
     carId: CAR_CONFIGS[0].id,
-    trackId: 'downtown',
+    trackId: GLB_MAP_ORDER[0],
     mode: 'race',
     difficulty: 'normal',
     rubberBand: true,
@@ -74,7 +74,7 @@ function loadLobby(): LobbyState {
     const raw = JSON.parse(localStorage.getItem('neonapex.lobby') || '{}');
     return {
       carId: CAR_CONFIGS.some((c) => c.id === raw.carId) ? raw.carId : fallback.carId,
-      trackId: MAP_ORDER.includes(raw.trackId) ? raw.trackId : fallback.trackId,
+      trackId: GLB_MAP_ORDER.includes(raw.trackId) ? raw.trackId : fallback.trackId,
       mode: raw.mode === 'timetrial' ? 'timetrial' : 'race',
       difficulty: raw.difficulty === 'easy' || raw.difficulty === 'hard' ? raw.difficulty : 'normal',
       rubberBand: raw.rubberBand !== false,
@@ -122,7 +122,8 @@ export class Game {
   track: TrackData;
   checkpoints: CheckpointSystem;
   surfaces: SurfaceRegistry;
-  private trackVisuals!: THREE.Group;
+  private mapVisual: LoadedGlbMap | null = null;
+  private mapLoadSeq = 0;
   race!: RaceState;
   vehicle!: Vehicle;
   readonly racers: Racer[] = [];
@@ -134,7 +135,7 @@ export class Game {
   private carLoadSeq = 0;
   private envTexture: THREE.Texture;
   private skyTexture: THREE.Texture | null = null;
-  private mapId: MapId = 'downtown';
+  private mapId: string = GLB_MAP_ORDER[0];
   private garage!: GarageUI;
   private menu!: MenuFlow;
   screen: MenuScreen | 'race' = 'home';
@@ -152,7 +153,6 @@ export class Game {
   private order: number[] = [0];
   private carType: CarType = 'hypercar';
   private readonly lights: SceneLights;
-  private city: CityEnvironment;
   private readonly composer: EffectComposer;
   private readonly bloom: UnrealBloomPass;
   private readonly stepFrom = new THREE.Vector3();
@@ -171,7 +171,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     const lobby = loadLobby();
     this.carId = lobby.carId;
-    this.mapId = lobby.trackId as MapId;
+    this.mapId = lobby.trackId;
     this.mode = lobby.mode as RaceMode;
     this.difficulty = lobby.difficulty as Difficulty;
     this.rubberBand = lobby.rubberBand;
@@ -195,7 +195,7 @@ export class Game {
     this.scene.fog = new THREE.FogExp2(0x151627, 0.0078);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const nightSky = createNightEnvironmentTexture(mapTheme(this.mapId));
+    const nightSky = createNightEnvironmentTexture(glbMapTheme(this.mapId));
     nightSky.mapping = THREE.EquirectangularReflectionMapping;
     this.envTexture = pmrem.fromEquirectangular(nightSky).texture;
     this.scene.environment = this.envTexture;
@@ -212,15 +212,12 @@ export class Game {
     this.surfaces = new SurfaceRegistry();
     this.track = buildTrackData(this.mapId);
     addTrackColliders(this.world, this.track, this.surfaces);
-    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
-    this.scene.add(this.trackVisuals);
-    this.city = createCityEnvironment(this.track, this.renderer, mapTheme(this.mapId));
-    this.scene.add(this.city.group);
     this.checkpoints = createCheckpoints(this.track);
+    void this.loadMapVisual();
 
     this.brakeDecel = measureBrakeDecel(VEHICLE_CONFIG);
 
-    const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    const playerRace = new RaceState({ totalLaps: glbMapDef(this.mapId)?.laps ?? TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
     this.race = playerRace;
     this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
     this.racers.push(this.player);
@@ -257,7 +254,7 @@ export class Game {
       onRestart: () => this.restartRace(),
       onHome: () => this.goHome(),
     });
-    this.applyMapAtmosphere(mapTheme(this.mapId));
+    this.applyMapAtmosphere(glbMapTheme(this.mapId));
     void this.setCarId(this.carId);
 
     this.spawnAiRacers();
@@ -329,7 +326,7 @@ export class Game {
     if (this.racers.length > 1) return;
     for (let i = 0; i < AI_LINEUP.length; i++) {
       const setup = AI_LINEUP[i];
-      const race = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+      const race = new RaceState({ totalLaps: glbMapDef(this.mapId)?.laps ?? TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
       const carId = this.aiCarId(i);
       const racer = this.createRacer(setup.name, setup.color, false, i, race, carId);
       racer.ai = new AiDriver(
@@ -439,7 +436,7 @@ export class Game {
   private refreshPauseMeta() {
     const mode = this.mode === 'race' ? 'Balapan' : 'Time Trial';
     const diff = this.difficulty === 'easy' ? 'Mudah' : this.difficulty === 'normal' ? 'Normal' : 'Sulit';
-    const track = mapTheme(this.mapId).label;
+    const track = glbMapTheme(this.mapId).label;
     this.hud.setPauseMeta(this.mode === 'timetrial' ? `${mode} · ${track}` : `${mode} · ${diff} · ${track}`);
     this.hud.setPositionVisible(this.mode === 'race');
   }
@@ -557,7 +554,7 @@ export class Game {
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     if (this.input.wasPressed('KeyP')) {
-      const next = MAP_ORDER[(MAP_ORDER.indexOf(this.mapId) + 1) % MAP_ORDER.length];
+      const next = GLB_MAP_ORDER[(GLB_MAP_ORDER.indexOf(this.mapId) + 1) % GLB_MAP_ORDER.length];
       this.setMap(next);
     }
   }
@@ -630,29 +627,26 @@ export class Game {
     }
   }
 
-  /** Switch track + biome (Downtown / Coastal / Mountain / Desert). */
+  /** Switch to another GLB map (config-driven track + GLB world). */
   setMap(id: string) {
-    const theme = mapTheme(id);
-    if (theme.id === this.mapId) return;
-    this.mapId = theme.id;
-    this.rebuildTrack(theme);
+    const def = glbMapDef(id);
+    if (!def || def.id === this.mapId) return;
+    this.mapId = def.id;
+    this.rebuildTrack(def);
     this.refreshPauseMeta();
     this.persistLobby();
     if (this.screen === 'race') {
       this.restartRace();
-      this.hud.flashNotice(`Trek: ${theme.label}`);
+      this.hud.flashNotice(`Trek: ${def.name}`);
     }
   }
 
-  /** Rebuild the circuit geometry, colliders, city and racers for the active map. */
-  private rebuildTrack(theme: MapTheme) {
-    this.scene.remove(this.trackVisuals);
-    this.trackVisuals.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-    });
-    this.scene.remove(this.city.group);
-    this.city.dispose();
+  /** Rebuild the circuit geometry, colliders and racers for the active map. */
+  private rebuildTrack(def: GlbMapDef) {
+    if (this.mapVisual) {
+      this.mapVisual.dispose();
+      this.mapVisual = null;
+    }
 
     for (const r of this.racers) {
       this.scene.remove(r.visual.group);
@@ -664,17 +658,14 @@ export class Game {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_DT;
     this.surfaces = new SurfaceRegistry();
-    this.track = buildTrackData(this.mapId);
+    this.track = buildTrackData(def.id);
     addTrackColliders(this.world, this.track, this.surfaces);
-    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
-    this.scene.add(this.trackVisuals);
-    this.applyMapAtmosphere(theme);
-    this.city = createCityEnvironment(this.track, this.renderer, theme);
-    this.scene.add(this.city.group);
+    this.applyMapAtmosphere(def.theme);
+    void this.loadMapVisual();
     this.checkpoints = createCheckpoints(this.track);
     this.hud.setTrack(this.track);
 
-    const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    const playerRace = new RaceState({ totalLaps: def.laps, checkpointCount: CHECKPOINT_COUNT });
     this.race = playerRace;
     this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
     this.racers.push(this.player);
@@ -688,7 +679,28 @@ export class Game {
     this.cameraRig.snap();
   }
 
-  private applyMapAtmosphere(theme: MapTheme) {
+  /** Load the GLB world for the active map; stale loads are discarded. */
+  private async loadMapVisual() {
+    const seq = ++this.mapLoadSeq;
+    const def = glbMapDef(this.mapId);
+    if (!def) return;
+    try {
+      const visual = await loadGlbMap(def, def.theme.envIntensity);
+      if (seq !== this.mapLoadSeq) {
+        visual.dispose();
+        return;
+      }
+      this.mapVisual = visual;
+      this.scene.add(visual.group);
+    } catch (err) {
+      console.error(`Gagal memuat peta ${def.id}`, err);
+      if (seq === this.mapLoadSeq) {
+        this.hud.flashNotice(`Gagal memuat peta ${def.name}`);
+      }
+    }
+  }
+
+  private applyMapAtmosphere(theme: MapAtmosphere) {
     this.scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
     const sky = createNightEnvironmentTexture(theme);
     sky.mapping = THREE.EquirectangularReflectionMapping;
@@ -698,14 +710,21 @@ export class Game {
     this.envTexture = pmrem.fromEquirectangular(sky).texture;
     pmrem.dispose();
     this.scene.environment = this.envTexture;
+    this.scene.environmentIntensity = theme.envIntensity;
     this.scene.background = sky;
     this.skyTexture = sky;
     oldEnv.dispose();
     oldSky?.dispose();
+    this.renderer.toneMappingExposure = theme.exposure;
     this.lights.hemi.color.setHex(theme.hemi[0]);
     this.lights.hemi.groundColor.setHex(theme.hemi[1]);
     this.lights.hemi.intensity = theme.hemi[2];
     this.lights.sun.color.setHex(theme.moon);
+    this.lights.sun.intensity = theme.sunIntensity;
+    this.lights.setSunDirection(theme.sunDirection[0], theme.sunDirection[1], theme.sunDirection[2]);
+    this.bloom.strength = theme.bloom.strength;
+    this.bloom.radius = theme.bloom.radius;
+    this.bloom.threshold = theme.bloom.threshold;
   }
 
   private surfaceSummary(): string {
@@ -824,6 +843,7 @@ ${parts[2]}   ${parts[3]}`;
   /** Menu background: show the selected car on a slow turntable camera. */
   private frameMenu(dt: number) {
     this.menuTime += dt;
+    this.mapVisual?.update(dt, performance.now() / 1000);
     for (const r of this.racers) {
       if (r.isPlayer) {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
@@ -957,7 +977,7 @@ ${parts[2]}   ${parts[3]}`;
     }
 
     this.lights.follow(this.player.renderPos);
-    this.city.update(this.player.renderPos, performance.now() / 1000);
+    this.mapVisual?.update(dt, performance.now() / 1000);
     const speedNow = this.vehicle.telemetry.signedSpeed;
     const decel = dt > 1e-4 && !this.paused ? (this.player.lastFrameSpeed - speedNow) / dt : 0;
     this.player.lastFrameSpeed = speedNow;

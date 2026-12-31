@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildTrackData, addTrackColliders, progressAt, CHECKPOINT_COUNT, type TrackData } from '../src/world/track';
-import { MAP_ORDER } from '../src/world/mapThemes';
+import { GLB_MAP_ORDER } from '../src/world/glbMaps';
 import { createCheckpoints } from '../src/world/checkpoints';
 import { SurfaceRegistry } from '../src/world/surfaces';
 import { Vehicle, NEUTRAL_INPUT, type VehicleInput } from '../src/vehicle/Vehicle';
@@ -12,7 +12,7 @@ import { computeRaceDistance, rubberBandFactor } from '../src/ai/standings';
 import { VEHICLE_CONFIG } from '../src/vehicle/config';
 
 const DT = 1 / 60;
-const MAX_SIM_SECONDS = 360;
+const BASE_SIM_SECONDS = 300;
 
 interface Racer {
   vehicle: Vehicle;
@@ -22,7 +22,7 @@ interface Racer {
   distance: number;
 }
 
-async function runMap(mapId: (typeof MAP_ORDER)[number], brake: number) {
+async function runMap(mapId: string, brake: number) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = DT;
   const surfaces = new SurfaceRegistry();
@@ -45,7 +45,8 @@ async function runMap(mapId: (typeof MAP_ORDER)[number], brake: number) {
   });
 
   let steps = 0;
-  const maxSteps = 60 * MAX_SIM_SECONDS;
+  const laps = 3;
+  const maxSteps = 60 * (BASE_SIM_SECONDS + Math.ceil((track.length * laps) / 13));
   while (!racers.every((r) => r.race.finished) && steps < maxSteps) {
     const before = racers.map((r) => {
       const t = r.vehicle.body.translation();
@@ -111,7 +112,8 @@ async function main() {
   await RAPIER.init();
   const brake = measureBrakeDecel(VEHICLE_CONFIG);
   const results = [];
-  for (const id of MAP_ORDER) results.push(await runMap(id, brake));
+  const ids = process.argv.slice(2);
+  for (const id of ids.length ? ids : GLB_MAP_ORDER) results.push(await runMap(id, brake));
   for (const r of results) {
     console.log(`${r.mapId.padEnd(9)} len=${r.length}m finished=${r.finished}/${r.totalRacers} resets=${r.resets.join('/')} bestLaps=${r.bestLaps.join(' ')} sim=${r.simSeconds}s`);
   }

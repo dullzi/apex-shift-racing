@@ -1,5 +1,6 @@
 import { CAR_CONFIGS, type CarConfig } from '../graphics/glbCars';
-import { MAP_ORDER, mapTheme, type MapId, type MapTheme } from '../world/mapThemes';
+import { GLB_MAP_ORDER, GLB_MAPS, glbMapTheme } from '../world/glbMaps';
+import type { MapTheme } from '../world/mapThemes';
 import { buildTrackData } from '../world/track';
 
 export type MenuScreen = 'home' | 'cars' | 'tracks' | 'setup' | 'controls' | 'goodbye';
@@ -31,12 +32,9 @@ const STAT_ROWS: Array<{ key: keyof CarConfig['stats']; label: string }> = [
   { key: 'nitro', label: 'NOS' },
 ];
 
-const TRACK_INFO: Record<string, { name: string; subtitle: string; difficulty: string; laps: number; accent: string; accent2: string }> = {
-  downtown: { name: 'Downtown Night', subtitle: 'Jalan kota neon · tikungan padat', difficulty: 'Sedang', laps: 3, accent: '#3df2ff', accent2: '#ff3bd4' },
-  coastal: { name: 'Neon Harbor', subtitle: 'Sirkuit pelabuhan · hairpin dermaga', difficulty: 'Mudah', laps: 3, accent: '#38e8ff', accent2: '#2e7bff' },
-  mountain: { name: 'Midnight Mountain', subtitle: 'Lereng pinus · switchback tajam', difficulty: 'Sulit', laps: 4, accent: '#9dff8a', accent2: '#3df2ff' },
-  desert: { name: 'Crimson Desert', subtitle: 'Gurun panas · tikungan cepat', difficulty: 'Sulit', laps: 4, accent: '#ffc34a', accent2: '#ff3bd4' },
-};
+const TRACK_INFO: Record<string, { name: string; subtitle: string; difficulty: string; laps: number; accent: string; accent2: string }> = Object.fromEntries(
+  GLB_MAPS.map((m) => [m.id, { name: m.name, subtitle: m.subtitle, difficulty: m.difficulty, laps: m.laps, accent: m.accent, accent2: m.accent2 }]),
+);
 
 const PREVIEW_W = 300;
 const PREVIEW_H = 150;
@@ -51,7 +49,7 @@ interface TrackPreview {
 const previewCache = new Map<string, TrackPreview>();
 
 /** Top-down circuit outline derived from the map's own TrackData. */
-function trackPreview(id: MapId): TrackPreview {
+function trackPreview(id: string): TrackPreview {
   const cached = previewCache.get(id);
   if (cached) return cached;
   const track = buildTrackData(id);
@@ -83,7 +81,7 @@ function trackPreview(id: MapId): TrackPreview {
 }
 
 /** Small biome backdrop (sky + terrain silhouette) for each map preview. */
-function biomeBackdrop(id: MapId, theme: MapTheme): string {
+function biomeBackdrop(id: string, theme: MapTheme): string {
   const sky = `<defs><linearGradient id="sky-${id}" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="${theme.sky[0]}"/>
       <stop offset="55%" stop-color="${theme.sky[1]}"/>
@@ -119,7 +117,7 @@ function biomeBackdrop(id: MapId, theme: MapTheme): string {
     <path d="M0 134 Q90 118 180 134 T300 128 V150 H0 Z" fill="#1c1413"/>`;
 }
 
-function trackPreviewSvg(id: MapId, theme: MapTheme, accent: string, accent2: string): string {
+function trackPreviewSvg(id: string, theme: MapTheme, accent: string, accent2: string): string {
   const p = trackPreview(id);
   return `<svg class="tc-map" viewBox="0 0 ${PREVIEW_W} ${PREVIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Preview trek ${theme.label}">
     ${biomeBackdrop(id, theme)}
@@ -228,7 +226,7 @@ export class MenuFlow {
       <section class="menu-screen" data-screen="tracks">
         <div class="menu-head">
           <div>
-            <div class="menu-kicker">Sirkuit · ${MAP_ORDER.length} Trek</div>
+            <div class="menu-kicker">Sirkuit · ${GLB_MAP_ORDER.length} Trek</div>
             <h1 class="menu-title small">PILIH <span>TREK</span></h1>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
@@ -415,11 +413,11 @@ export class MenuFlow {
           if (idx < CAR_CONFIGS.length) this.focusCar(idx, true);
         }
       } else if (visible === 'tracks') {
-        const idx = MAP_ORDER.indexOf(this.state.trackId as (typeof MAP_ORDER)[number]);
+        const idx = GLB_MAP_ORDER.indexOf(this.state.trackId);
         if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
           e.preventDefault();
           const dir = e.code === 'ArrowRight' ? 1 : -1;
-          const next = MAP_ORDER[(idx + dir + MAP_ORDER.length) % MAP_ORDER.length];
+          const next = GLB_MAP_ORDER[(idx + dir + GLB_MAP_ORDER.length) % GLB_MAP_ORDER.length];
           this.cb.onTrack(next);
         } else if (e.code === 'Enter') {
           e.preventDefault();
@@ -521,9 +519,9 @@ export class MenuFlow {
     const grid = this.root.querySelector('#track-grid');
     if (!grid) return;
     const best = readBestLaps();
-    grid.innerHTML = MAP_ORDER.map((id) => {
-      const info = TRACK_INFO[id] ?? { name: mapTheme(id).label, subtitle: '', difficulty: 'Sedang', laps: 3, accent: '#3df2ff', accent2: '#ff3bd4' };
-      const theme = mapTheme(id);
+    grid.innerHTML = GLB_MAP_ORDER.map((id) => {
+      const info = TRACK_INFO[id] ?? { name: glbMapTheme(id).label, subtitle: '', difficulty: 'Sedang', laps: 3, accent: '#3df2ff', accent2: '#ff3bd4' };
+      const theme = glbMapTheme(id);
       const bg = theme.sky[0];
       const fg = theme.sky[2];
       return `
@@ -558,7 +556,7 @@ export class MenuFlow {
 
   private sync() {
     const car = CAR_CONFIGS.find((c) => c.id === this.state.carId) ?? CAR_CONFIGS[0];
-    const info = TRACK_INFO[this.state.trackId] ?? { name: mapTheme(this.state.trackId).label, difficulty: 'Sedang', laps: 3 };
+    const info = TRACK_INFO[this.state.trackId] ?? { name: glbMapTheme(this.state.trackId).label, difficulty: 'Sedang', laps: 3 };
     const set = (sel: string, text: string) => {
       const el = this.root.querySelector(sel);
       if (el) el.textContent = text;
@@ -566,7 +564,7 @@ export class MenuFlow {
     set('#home-car-name', car.name);
     set('#home-car-class', `${car.modelName} · Class ${car.class}`);
     set('#home-track-name', info.name);
-    set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${mapTheme(this.state.trackId).label}`);
+    set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${glbMapTheme(this.state.trackId).label}`);
     set('#home-mode', this.state.mode === 'race' ? 'Balapan' : 'Time Trial');
     set('#home-diff', this.state.difficulty === 'easy' ? 'Mudah' : this.state.difficulty === 'normal' ? 'Normal' : 'Sulit');
     set('#setup-car-name', car.name);
@@ -590,7 +588,7 @@ export class MenuFlow {
     set('#setup-track-meta', `${info.difficulty} · ${info.laps} lap`);
     const thumb = this.root.querySelector<HTMLElement>('#setup-track-thumb');
     if (thumb) {
-      const theme = mapTheme(this.state.trackId);
+      const theme = glbMapTheme(this.state.trackId);
       const ti = TRACK_INFO[this.state.trackId] ?? { accent: '#3df2ff', accent2: '#ff3bd4' };
       thumb.style.setProperty('--ta', ti.accent);
       thumb.style.setProperty('--tb', ti.accent2);
@@ -601,7 +599,7 @@ export class MenuFlow {
     set('#setup-car-name', car.name);
     set('#setup-car-class', `${car.modelName} · Class ${car.class}`);
     set('#setup-track-name', info.name);
-    set('#setup-track-meta', `${info.difficulty} · ${info.laps} lap · ${mapTheme(this.state.trackId).label}`);
+    set('#setup-track-meta', `${info.difficulty} · ${info.laps} lap · ${glbMapTheme(this.state.trackId).label}`);
     this.root.querySelectorAll<HTMLElement>('#menu-mode-group .seg').forEach((b) => b.classList.toggle('on', b.dataset.mode === this.state.mode));
     this.root.querySelectorAll<HTMLElement>('#menu-diff-group .seg').forEach((b) => b.classList.toggle('on', b.dataset.diff === this.state.difficulty));
     const rb = this.root.querySelector<HTMLInputElement>('#menu-rb-toggle');

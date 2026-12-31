@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { SurfaceRegistry, type SurfaceKind } from './surfaces';
 import { createSurfaceTextures } from '../graphics/textures';
 import { MAP_THEMES, type MapId, type MapTheme } from './mapThemes';
+import { GLB_MAP_ORDER, buildGlbTrackData } from './glbMaps';
 
 export const TRACK_HALF_WIDTH = 6.5;
 export const CHECKPOINT_COUNT = 12;
@@ -165,6 +166,8 @@ export interface TrackData {
     halfWidth: number;
   } | null;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Optional shorter barrier collider segments for tight GLB circuits. */
+  barrierStep?: number;
 }
 
 function jumpElevation(jump: { from: number; to: number; height: number }, s: number): number {
@@ -174,7 +177,12 @@ function jumpElevation(jump: { from: number; to: number; height: number }, s: nu
   return jump.height * k * k;
 }
 
-export function buildTrackData(mapId: MapId = 'downtown'): TrackData {
+export function buildTrackData(mapId: string = 'downtown'): TrackData {
+  if (GLB_MAP_ORDER.includes(mapId)) return buildGlbTrackData(mapId);
+  return buildProceduralTrackData(mapId as MapId);
+}
+
+function buildProceduralTrackData(mapId: MapId = 'downtown'): TrackData {
   const layout = TRACK_LAYOUTS[mapId] ?? TRACK_LAYOUTS.downtown;
   const curve = new THREE.CatmullRomCurve3(
     layout.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
@@ -607,7 +615,10 @@ export function addTrackColliders(world: RAPIER.World, track: TrackData, surface
   }
 
   // --- Side barriers as overlapping boxes ---------------------------------
-  const stepSamples = Math.max(1, Math.round(6 / track.ds));
+  // GLB circuits use short barrier segments so they follow tight hairpins without cutting
+  // into the road; the procedural layouts keep their original longer spans.
+  const tightBarriers = track.barrierStep !== undefined;
+  const stepSamples = Math.max(1, Math.round((track.barrierStep ?? 6) / track.ds));
   for (let i = 0; i < n; i += stepSamples) {
     const a = track.samples[i];
     const bsm = track.samples[(i + stepSamples) % n];
@@ -627,7 +638,7 @@ export function addTrackColliders(world: RAPIER.World, track: TrackData, surface
       if (isBarrierGap(track, cx, cz)) continue;
       const cy = mid.y + halfH;
       const collider = world.createCollider(
-        RAPIER.ColliderDesc.cuboid(0.34, halfH, len / 2 + 0.7)
+        RAPIER.ColliderDesc.cuboid(0.34, halfH, len / 2 + (tightBarriers ? 0.25 : 0.7))
           .setTranslation(cx, cy, cz)
           .setRotation(colliderQuatYaw(yaw))
           .setFriction(0.35),
@@ -1179,6 +1190,7 @@ export interface SceneLights {
   sun: THREE.DirectionalLight;
   fill: THREE.DirectionalLight;
   follow(target: THREE.Vector3): void;
+  setSunDirection(x: number, y: number, z: number): void;
 }
 
 export function createSceneLights(scene: THREE.Scene): SceneLights {
@@ -1213,6 +1225,10 @@ export function createSceneLights(scene: THREE.Scene): SceneLights {
       sun.position.copy(target).add(offset);
       sun.target.position.copy(target);
       sun.target.updateMatrixWorld();
+    },
+    setSunDirection(x: number, y: number, z: number) {
+      const len = Math.hypot(x, y, z) || 1;
+      offset.set((x / len) * 100, Math.max(12, (y / len) * 100), (z / len) * 100);
     },
   };
 }
