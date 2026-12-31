@@ -143,6 +143,10 @@ export class Game {
   private showcaseBox = new THREE.Box3();
   private showcaseVisual: CarVisual | null = null;
   private showcaseBoxT = 2;
+  versus = false;
+  private player2: Racer | null = null;
+  private cameraRig2: CameraRig | null = null;
+  private versusDone = false;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
@@ -263,6 +267,9 @@ export class Game {
 
     this.menu = new MenuFlow(lobby, {
       onStart: () => this.startRaceFromMenu(),
+      onStartVersus: (car1, car2) => {
+        void this.startVersus(car1, car2);
+      },
       onCar: (id) => {
         void this.setCarId(id);
       },
@@ -273,6 +280,8 @@ export class Game {
       onUiClick: () => this.audio.uiClick(),
     });
     document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
+    document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
+    document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
     this.enterMenu('home');
     this.audio.setPaused(true);
 
@@ -393,6 +402,7 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.cameraRig.resize(window.innerWidth / window.innerHeight);
+    this.cameraRig2?.resize(window.innerWidth / 2 / window.innerHeight);
   }
 
   private persistLobby() {
@@ -451,7 +461,26 @@ export class Game {
     this.accumulator = 0;
   }
 
+  private exitVersus() {
+    if (!this.versus) return;
+    this.versus = false;
+    this.versusDone = false;
+    if (this.player2) {
+      this.scene.remove(this.player2.visual.group);
+      disposeCarMesh(this.player2.visual);
+      this.world.removeRigidBody(this.player2.vehicle.body);
+      const idx = this.racers.indexOf(this.player2);
+      if (idx >= 0) this.racers.splice(idx, 1);
+      this.player2 = null;
+    }
+    document.getElementById('versus-hud')?.classList.add('hidden');
+    document.getElementById('versus-result')?.classList.add('hidden');
+    document.getElementById('hud')?.classList.remove('versus-on');
+    if (this.screen !== 'race' || !this.menu) this.cameraRig.resize(window.innerWidth / window.innerHeight);
+  }
+
   private enterMenu(screen: MenuScreen) {
+    this.exitVersus();
     this.screen = screen;
     this.home = true;
     this.paused = false;
@@ -477,6 +506,7 @@ export class Game {
 
   private startRaceFromMenu() {
     if (this.screen === 'race') return;
+    this.exitVersus();
     this.screen = 'race';
     this.home = false;
     this.menu.setHidden(true);
@@ -488,8 +518,49 @@ export class Game {
     this.lastTime = performance.now();
   }
 
+  /** Local 2-player split-screen: P1 (WASD) vs P2 (Arrows), no AI. */
+  async startVersus(car1: string, car2: string) {
+    if (this.screen === 'race') return;
+    this.exitVersus();
+    this.screen = 'race';
+    this.home = false;
+    this.menu.setHidden(true);
+    document.getElementById('hud')?.classList.add('menu-open');
+    document.getElementById('hud')?.classList.add('versus-on');
+    document.getElementById('versus-hud')?.classList.remove('hidden');
+    document.getElementById('versus-result')?.classList.add('hidden');
+    document.getElementById('vs-p1-car')!.textContent = CAR_CONFIG_BY_ID[car1]?.name ?? car1;
+    document.getElementById('vs-p2-car')!.textContent = CAR_CONFIG_BY_ID[car2]?.name ?? car2;
+    this.audio.setPaused(false);
+    if (this.racers.length > 1) this.removeAiRacers();
+    this.versus = true;
+    this.versusDone = false;
+    void this.setCarId(car1);
+
+    if (!this.cameraRig2) {
+      this.cameraRig2 = new CameraRig(window.innerWidth / 2 / window.innerHeight);
+      this.scene.add(this.cameraRig2.camera);
+    }
+    const laps = glbMapDef(this.mapId)?.laps ?? TOTAL_LAPS;
+    const race2 = new RaceState({ totalLaps: laps, checkpointCount: CHECKPOINT_COUNT });
+    const p2 = this.createRacer('P2', 0xff5a1f, false, 2, race2, car2);
+    this.player2 = p2;
+    this.racers.push(p2);
+    void this.loadRacerGlb(p2, car2);
+    for (const r of this.racers) r.visual.group.visible = true;
+    this.restartRace();
+    this.lastTime = performance.now();
+    this.maximizeCameraRig();
+  }
+
+  private maximizeCameraRig() {
+    this.cameraRig.resize(window.innerWidth / 2 / window.innerHeight);
+  }
+
   private restartRace() {
     this.hud.hideResults();
+    this.versusDone = false;
+    document.getElementById('versus-result')?.classList.add('hidden');
     this.audio.resetEvents();
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
@@ -765,7 +836,7 @@ ${parts[2]}   ${parts[3]}`;
 
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
-      const locked = r.isPlayer ? r.race.locked : r.race.phase === 'countdown';
+      const locked = r.isPlayer || (this.player2 !== null && r === this.player2) ? r.race.locked : r.race.phase === 'countdown';
       const v = r.vehicle.body.linvel();
       const prog = progressAt(this.track, before[i].x, before[i].z, r.hintIndex);
       r.hintIndex = prog.index;
@@ -775,8 +846,10 @@ ${parts[2]}   ${parts[3]}`;
       let input: VehicleInput;
       if (locked) {
         input = NEUTRAL_INPUT;
+      } else if (this.player2 && r === this.player2) {
+        input = this.input.vehicleInput(2);
       } else if (r.isPlayer) {
-        input = this.input.vehicleInput();
+        input = this.input.vehicleInput(1);
       } else {
         const others = snap.filter((_, j) => j !== i);
         const rb = this.rubberBand && this.mode === 'race' ? this.rubberBandFor(r) : 1;
@@ -911,6 +984,80 @@ ${parts[2]}   ${parts[3]}`;
     };
   }
 
+  private updateVersusCamera(dt: number) {
+    const p2 = this.player2!;
+    const rig2 = this.cameraRig2!;
+    rig2.setLookBack(false);
+    rig2.update(dt, p2.vehicle);
+    const p2Nos = p2.vehicle.telemetry.nitroActive;
+    p2.visual.underglow.intensity = p2Nos ? 16 : 7;
+    p2.visual.underglow.color.setHex(p2Nos ? 0xff9a3c : 0x38e8ff);
+    p2.visual.group.visible = true;
+    this.updateVersusHud(p2);
+  }
+
+  private updateVersusHud(p2: Racer) {
+    const set = (id: string, text: string) => {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    const fmt = (r: RaceState) => {
+      const ms = Math.floor(r.totalTime * 1000);
+      const m = Math.floor(ms / 60000);
+      const sec = Math.floor((ms % 60000) / 1000);
+      const rest = ms % 1000;
+      return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(rest).padStart(3, '0')}`;
+    };
+    const t1 = this.vehicle.telemetry;
+    const t2 = p2.vehicle.telemetry;
+    set('vs-p1-speed', String(Math.round(t1.speedKmh)));
+    set('vs-p2-speed', String(Math.round(t2.speedKmh)));
+    set('vs-p1-gear', t1.gear === 0 ? 'R' : String(t1.gear));
+    set('vs-p2-gear', t2.gear === 0 ? 'R' : String(t2.gear));
+    set('vs-p1-lap', `${this.race.lap}/${this.race.totalLaps}`);
+    set('vs-p2-lap', `${p2.race.lap}/${p2.race.totalLaps}`);
+    set('vs-p1-time', fmt(this.race));
+    set('vs-p2-time', fmt(p2.race));
+    const n1 = document.getElementById('vs-p1-nitro');
+    const n2 = document.getElementById('vs-p2-nitro');
+    if (n1) n1.style.width = `${Math.round(Math.max(0, Math.min(1, t1.nitro)) * 100)}%`;
+    if (n2) n2.style.width = `${Math.round(Math.max(0, Math.min(1, t2.nitro)) * 100)}%`;
+    const msg = document.getElementById('vs-msg');
+    if (msg) {
+      const m = this.race.centerMessage;
+      msg.textContent = m ? m.text : '';
+      msg.classList.toggle('go', m?.kind === 'go');
+    }
+    if (this.versusDone || this.race.finished || p2.race.finished) {
+      if (!this.versusDone) {
+        this.versusDone = true;
+        const winner = this.race.finished ? (p2.race.finished ? (this.race.totalTime <= p2.race.totalTime ? 1 : 2) : 1) : 2;
+        const w = document.getElementById('vs-winner');
+        if (w) w.textContent = winner === 1 ? 'P1 MENANG' : 'P2 MENANG';
+        const line = document.getElementById('vs-result-line');
+        if (line) {
+          line.textContent = `P1 ${fmt(this.race)}  ·  P2 ${fmt(p2.race)}`;
+        }
+        document.getElementById('versus-result')?.classList.remove('hidden');
+        this.audio.finish();
+      }
+    }
+  }
+
+  private renderVersus() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const r = this.renderer;
+    r.setScissorTest(true);
+    r.setViewport(0, 0, w / 2, h);
+    r.setScissor(0, 0, w / 2, h);
+    r.render(this.scene, this.cameraRig.camera);
+    r.setViewport(w / 2, 0, w / 2, h);
+    r.setScissor(w / 2, 0, w / 2, h);
+    r.render(this.scene, this.cameraRig2!.camera);
+    r.setScissorTest(false);
+  }
+
   private buildRaceView(): RaceView {
     const standings = this.order.map((racerIndex, i) => {
       const r = this.racers[racerIndex];
@@ -1029,7 +1176,12 @@ ${parts[2]}   ${parts[3]}`;
     );
 
     this.renderer.info.reset();
-    this.composer.render();
+    if (this.versus && this.player2 && this.cameraRig2) {
+      this.updateVersusCamera(dt);
+      this.renderVersus();
+    } else {
+      this.composer.render();
+    }
 
     this.fpsFrames++;
     this.fpsTime += dt;
