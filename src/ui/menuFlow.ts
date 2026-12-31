@@ -177,6 +177,7 @@ export class MenuFlow {
   private versusP1: string;
   private versusP2: string;
   private hidden = true;
+  private garageReady: Promise<void> = Promise.resolve();
 
   constructor(state: LobbyState, callbacks: MenuCallbacks) {
     this.state = { ...state };
@@ -229,7 +230,6 @@ export class MenuFlow {
                   <div class="cpl-pct" id="car-preview-pct">0%</div>
                 </div>
               </div>
-              <div class="car-preview-hint">Seret untuk memutar mobil · ← → ganti mobil</div>
             </div>
             <div class="menu-card car-stats" id="car-stats"></div>
           </div>
@@ -372,6 +372,8 @@ export class MenuFlow {
     this.preview = new CarPreview(this.root.querySelector<HTMLElement>('#car-preview')!);
     this.preview.onStatus = (status: PreviewStatus) => this.setPreviewStatus(status);
     this.preview.onProgress = (_carId, fraction) => this.setPreviewProgress(fraction);
+    // Warm every garage model while the boot screen is still up.
+    this.garageReady = this.preview.preloadAll(CAR_CONFIGS.map((c) => c.id));
     this.bindEvents();
     this.renderCarStats();
     this.renderCarStrip();
@@ -811,6 +813,11 @@ export class MenuFlow {
     const active = this.screenName === 'tracks' && this.state.trackId === id;
     el.classList.toggle('hidden', !(active && loading));
     el.classList.toggle('ready', !loading);
+  }
+
+  /** Resolves once every garage preview is prepared and warmed on the GPU. */
+  waitForGarageReady(): Promise<void> {
+    return this.garageReady;
   }
 
   setHidden(hidden: boolean) {

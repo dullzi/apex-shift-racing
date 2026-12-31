@@ -1557,18 +1557,6 @@
   display: none;
 }
 
-.car-preview-hint {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 10px;
-  text-align: center;
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  pointer-events: none;
-}
-
 .car-stats {
   align-self: stretch;
   display: flex;
@@ -1707,14 +1695,6 @@
   font-family: var(--display);
   font-size: 12px;
   letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.car-preview-hint {
-  color: var(--dim);
-  font-family: var(--display);
-  font-size: 10px;
-  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
