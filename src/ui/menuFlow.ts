@@ -73,6 +73,7 @@ export class MenuFlow {
   private cb: MenuCallbacks;
   private carFocus = 0;
   private screenName: MenuScreen = 'home';
+  private previewStatus: 'ready' | 'loading' | 'failed' = 'ready';
 
   constructor(state: LobbyState, callbacks: MenuCallbacks) {
     this.state = { ...state };
@@ -156,13 +157,21 @@ export class MenuFlow {
         </div>
         <div class="setup-layout">
           <div class="menu-card setup-summary">
-            <div class="lc-label">Mobil</div>
+            <div class="setup-card-head">
+              <span class="lc-label">Mobil</span>
+              <span class="gc-class" id="setup-car-class-pill">Class —</span>
+            </div>
             <div class="lc-car" id="setup-car-name">—</div>
             <div class="lc-sub" id="setup-car-class">—</div>
-            <div class="lc-divider"></div>
-            <div class="lc-label">Trek</div>
+            <div class="setup-stats" id="setup-car-stats"></div>
+          </div>
+          <div class="menu-card setup-track">
+            <div class="setup-track-thumb" id="setup-track-thumb"><span class="tc-thumb-road"></span></div>
+            <div class="setup-card-head">
+              <span class="lc-label">Trek</span>
+              <span class="lc-sub" id="setup-track-meta">—</span>
+            </div>
             <div class="lc-track" id="setup-track-name">—</div>
-            <div class="lc-sub" id="setup-track-meta">—</div>
           </div>
           <div class="menu-card settings-card setup-card">
             <div class="mode-row">
@@ -372,8 +381,31 @@ export class MenuFlow {
           </div>`,
         ).join('')}
       </div>
-      <div class="cs-foot">${car.id === this.state.carId ? '● Mobil terpasang' : 'Klik / Enter untuk memakai mobil ini'}</div>
+      <div class="cs-foot" id="car-preview-status">${this.statusText()}</div>
     `;
+  }
+
+  private statusText(): string {
+    if (this.previewStatus === 'loading') return '◌ Memuat model 3D…';
+    if (this.previewStatus === 'failed') return '⚠ Model 3D gagal dimuat — pratinjau cadangan';
+    const car = CAR_CONFIGS.find((c) => c.id === this.state.carId);
+    return car && car.id === this.state.carId ? '● Mobil terpasang' : 'Klik / Enter untuk memakai mobil ini';
+  }
+
+  private refreshStatus() {
+    const el = this.root.querySelector('#car-preview-status');
+    if (el) el.textContent = this.statusText();
+  }
+
+  setCarLoading(loading: boolean) {
+    if (loading) this.previewStatus = 'loading';
+    else if (this.previewStatus === 'loading') this.previewStatus = 'ready';
+    this.refreshStatus();
+  }
+
+  setCarFailed(failed: boolean) {
+    this.previewStatus = failed ? 'failed' : 'ready';
+    this.refreshStatus();
   }
 
   private renderCarStrip() {
@@ -443,6 +475,34 @@ export class MenuFlow {
     set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${mapTheme(this.state.trackId).label}`);
     set('#home-mode', this.state.mode === 'race' ? 'Balapan' : 'Time Trial');
     set('#home-diff', this.state.difficulty === 'easy' ? 'Mudah' : this.state.difficulty === 'normal' ? 'Normal' : 'Sulit');
+    set('#setup-car-name', car.name);
+    set('#setup-car-class', `${car.modelName}`);
+    const pill = this.root.querySelector('#setup-car-class-pill');
+    if (pill) {
+      pill.textContent = `Class ${car.class}`;
+      pill.className = `gc-class class-${car.class.replace('+', 'plus')}`;
+    }
+    const setupStats = this.root.querySelector('#setup-car-stats');
+    if (setupStats) {
+      setupStats.innerHTML = STAT_ROWS.map(
+        (row) => `
+        <div class="cs-stat">
+          <span class="cs-label">${row.label}<span class="cs-val">${car.stats[row.key]}</span></span>
+          <span class="cs-bar"><i style="width:${car.stats[row.key]}%"></i></span>
+        </div>`,
+      ).join('');
+    }
+    set('#setup-track-name', info.name);
+    set('#setup-track-meta', `${info.difficulty} · ${info.laps} lap`);
+    const thumb = this.root.querySelector<HTMLElement>('#setup-track-thumb');
+    if (thumb) {
+      const theme = mapTheme(this.state.trackId);
+      const ti = TRACK_INFO[this.state.trackId] ?? { accent: '#3df2ff', accent2: '#ff3bd4' };
+      thumb.style.setProperty('--ta', ti.accent);
+      thumb.style.setProperty('--tb', ti.accent2);
+      thumb.style.setProperty('--bg', theme.sky[0]);
+      thumb.style.setProperty('--fg', theme.sky[2]);
+    }
     set('#home-rb', this.state.rubberBand ? 'Aktif' : 'Nonaktif');
     set('#setup-car-name', car.name);
     set('#setup-car-class', `${car.modelName} · Class ${car.class}`);
