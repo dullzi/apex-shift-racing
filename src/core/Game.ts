@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Vehicle, NEUTRAL_INPUT, type VehicleInput } from '../vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../vehicle/config';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../world/track';
 import { createCheckpoints, type CheckpointSystem } from '../world/checkpoints';
 import { createNightEnvironmentTexture } from '../world/environment';
+import { AutoExposure } from '../graphics/autoExposure';
 import { GLB_MAP_ORDER, glbMapDef, glbMapTheme, type GlbMapDef, type MapAtmosphere } from '../world/glbMaps';
 import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
@@ -159,6 +161,7 @@ export class Game {
   private readonly lights: SceneLights;
   private readonly composer: EffectComposer;
   private readonly bloom: UnrealBloomPass;
+  private readonly autoExposure: AutoExposure;
   private readonly stepFrom = new THREE.Vector3();
   private readonly stepTo = new THREE.Vector3();
 
@@ -184,7 +187,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -242,6 +245,8 @@ export class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.24, 0.36, 1.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(new SMAAPass());
+    this.autoExposure = new AutoExposure(this.renderer);
 
     this.hud = new Hud(this.track);
     this.audio = new AudioEngine();
@@ -756,7 +761,7 @@ export class Game {
     const def = glbMapDef(this.mapId);
     if (!def) return;
     try {
-      const visual = await loadGlbMap(def, def.theme.envIntensity);
+      const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
       if (seq !== this.mapLoadSeq) {
         visual.dispose();
         return;
@@ -786,7 +791,7 @@ export class Game {
     this.skyTexture = sky;
     oldEnv.dispose();
     oldSky?.dispose();
-    this.renderer.toneMappingExposure = theme.exposure;
+    this.autoExposure.setBase(theme.exposure);
     this.lights.hemi.color.setHex(theme.hemi[0]);
     this.lights.hemi.groundColor.setHex(theme.hemi[1]);
     this.lights.hemi.intensity = theme.hemi[2];
@@ -916,7 +921,7 @@ ${parts[2]}   ${parts[3]}`;
   /** Menu background: show the selected car on a slow turntable camera. */
   private frameMenu(dt: number) {
     this.menuTime += dt;
-    this.mapVisual?.update(dt, performance.now() / 1000);
+    this.mapVisual?.update(dt, performance.now() / 1000, this.player?.renderPos);
     for (const r of this.racers) {
       if (r.isPlayer) {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
@@ -954,6 +959,7 @@ ${parts[2]}   ${parts[3]}`;
     cam.updateProjectionMatrix();
     this.renderer.info.reset();
     this.composer.render();
+    this.autoExposure.update(dt, this.renderer.domElement);
     this.fpsFrames++;
     this.fpsTime += dt;
     if (this.fpsTime >= 0.5) {
@@ -1124,7 +1130,7 @@ ${parts[2]}   ${parts[3]}`;
     }
 
     this.lights.follow(this.player.renderPos);
-    this.mapVisual?.update(dt, performance.now() / 1000);
+    this.mapVisual?.update(dt, performance.now() / 1000, this.player?.renderPos);
     const speedNow = this.vehicle.telemetry.signedSpeed;
     const decel = dt > 1e-4 && !this.paused ? (this.player.lastFrameSpeed - speedNow) / dt : 0;
     this.player.lastFrameSpeed = speedNow;
@@ -1182,6 +1188,7 @@ ${parts[2]}   ${parts[3]}`;
     } else {
       this.composer.render();
     }
+    this.autoExposure.update(dt, this.renderer.domElement);
 
     this.fpsFrames++;
     this.fpsTime += dt;
