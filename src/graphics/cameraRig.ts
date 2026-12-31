@@ -67,12 +67,22 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number, vehicle: Vehicle) {
-    const t = vehicle.body.translation();
-    const q = vehicle.body.rotation();
-    this.carPos.set(t.x, t.y, t.z);
-    this.forward.set(0, 0, 1).applyQuaternion(q as unknown as THREE.Quaternion);
-    this.up.set(0, 1, 0).applyQuaternion(q as unknown as THREE.Quaternion);
+  update(dt: number, vehicle: Vehicle, pos?: THREE.Vector3, quat?: THREE.Quaternion) {
+    // Follow the render interpolated transform when supplied so the camera never
+    // alternates between two physics steps while the car visual interpolates.
+    if (pos) this.carPos.copy(pos);
+    else {
+      const t = vehicle.body.translation();
+      this.carPos.set(t.x, t.y, t.z);
+    }
+    if (quat) {
+      this.forward.set(0, 0, 1).applyQuaternion(quat);
+      this.up.set(0, 1, 0).applyQuaternion(quat);
+    } else {
+      const q = vehicle.body.rotation();
+      this.forward.set(0, 0, 1).applyQuaternion(q as unknown as THREE.Quaternion);
+      this.up.set(0, 1, 0).applyQuaternion(q as unknown as THREE.Quaternion);
+    }
     this.right.crossVectors(this.up, this.forward).normalize();
 
     const speed = Math.abs(vehicle.telemetry.signedSpeed);
