@@ -442,6 +442,10 @@ export class Hud {
     el('hud-car-loading').classList.toggle('hidden', !loading);
   }
 
+  setMapLoading(loading: boolean) {
+    el('hud-map-loading').classList.toggle('hidden', !loading);
+  }
+
   setFps(fps: number) {
     this.fps.textContent = `${Math.round(fps)} FPS`;
   }

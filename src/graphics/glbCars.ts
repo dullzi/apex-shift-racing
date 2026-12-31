@@ -27,14 +27,40 @@ function meshBox(mesh: THREE.Mesh): THREE.Box3 {
   return box;
 }
 
-function visibleBox(root: THREE.Object3D): THREE.Box3 {
+function skinnedBox(mesh: THREE.SkinnedMesh): THREE.Box3 {
+  // Bind-pose geometry bounds are wrong for rigged cars (their vertices are
+  // posed by the skeleton), so measure the actual skinned vertices instead.
+  mesh.skeleton?.update();
+  mesh.computeBoundingBox();
+  return mesh.boundingBox ? mesh.boundingBox.clone().applyMatrix4(mesh.matrixWorld) : new THREE.Box3();
+}
+
+function meshVisualBox(mesh: THREE.Mesh, matrix?: THREE.Matrix4): THREE.Box3 {
+  if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+    const box = skinnedBox(mesh as THREE.SkinnedMesh);
+    return matrix ? box.applyMatrix4(matrix) : box;
+  }
+  if (!matrix) return meshBox(mesh);
+  const geo = mesh.geometry;
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  if (!geo.boundingBox) return new THREE.Box3();
+  const m = new THREE.Matrix4().multiplyMatrices(matrix, mesh.matrixWorld);
+  return new THREE.Box3().copy(geo.boundingBox).applyMatrix4(m);
+}
+
+/** World-space (or `matrix`-relative) bounds of all visible meshes, skinned ones included. */
+export function visualBox(root: THREE.Object3D, matrix?: THREE.Matrix4): THREE.Box3 {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh && isMeshVisible(mesh)) box.union(meshBox(mesh));
+    if (mesh.isMesh && isMeshVisible(mesh)) box.union(meshVisualBox(mesh, matrix));
   });
   return box;
+}
+
+function visibleBox(root: THREE.Object3D): THREE.Box3 {
+  return visualBox(root);
 }
 
 /** Hide ground / shadow-catcher planes baked into a few of the source models. */
@@ -186,9 +212,10 @@ async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
   return road;
 }
 
-export async function getCarVisual(id: string): Promise<CarVisual> {
+/** Start parsing a car GLB into the shared cache without cloning it. */
+export function preloadCar(id: string): Promise<void> {
   const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
-  if (!config) throw new Error(`Unknown car id: ${id}`);
+  if (!config) return Promise.resolve();
   let pending = cache.get(id);
   if (!pending) {
     pending = loadCarSceneUncached(config);
@@ -198,6 +225,15 @@ export async function getCarVisual(id: string): Promise<CarVisual> {
       if (cache.get(id) === pending) cache.delete(id);
     });
   }
+  return pending.then(() => undefined);
+}
+
+export async function getCarVisual(id: string): Promise<CarVisual> {
+  const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
+  if (!config) throw new Error(`Unknown car id: ${id}`);
+  await preloadCar(id);
+  const pending = cache.get(id);
+  if (!pending) throw new Error(`Car failed to load: ${id}`);
   // Each consumer gets its own group so the player and rivals sharing a model
   // can move and show/hide independently.
   // SkeletonUtils keeps skinned models (e.g. SLK 55) bound to their cloned bones.
@@ -229,16 +265,7 @@ export async function measureCar(id: string): Promise<{
   const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
   visual.group.updateMatrixWorld(true);
   const inv = visual.group.matrixWorld.clone().invert();
-  const box = new THREE.Box3();
-  visual.group.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !isMeshVisible(mesh)) return;
-    const geo = mesh.geometry;
-    if (!geo.boundingBox) geo.computeBoundingBox();
-    if (!geo.boundingBox) return;
-    const m = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
-    box.union(new THREE.Box3().copy(geo.boundingBox).applyMatrix4(m));
-  });
+  const box = visualBox(visual.group, inv);
   const size = box.getSize(new THREE.Vector3());
   return {
     id,

@@ -734,6 +734,17 @@
   min-width: 240px;
 }
 
+.track-loading {
+  font: 600 11px/1.4 var(--font-mono, monospace);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffb36a;
+}
+
+.track-loading.hidden {
+  display: none;
+}
+
 /* ---------------- setup (SIAP BALAP) ---------------- */
 .setup-layout {
   margin-top: 20px;

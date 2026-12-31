@@ -32,12 +32,12 @@ import {
   type GlbMapDef,
   type MapAtmosphere,
 } from '../world/glbMaps';
-import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
+import { loadGlbMap, preloadGlbMap, releasePreloadedGlbMaps, type LoadedGlbMap } from '../world/glbMapScene';
 import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
-import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached } from '../graphics/glbCars';
+import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, visualBox } from '../graphics/glbCars';
 import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
@@ -55,6 +55,22 @@ const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
 const MAX_PIXEL_RATIO = 2;
 const TOTAL_LAPS = 3;
+
+export type QualityLevel = 'high' | 'medium' | 'low';
+export type QualitySetting = 'auto' | QualityLevel;
+const QUALITY_KEY = 'neon-apex:quality';
+const QUALITY_ORDER: QualitySetting[] = ['auto', 'high', 'medium', 'low'];
+const QUALITY_LABEL: Record<QualitySetting, string> = { auto: 'Otomatis', high: 'Tinggi', medium: 'Sedang', low: 'Rendah' };
+const QUALITY_LEVELS: QualityLevel[] = ['low', 'medium', 'high'];
+
+function loadQualitySetting(): QualitySetting {
+  try {
+    const saved = localStorage.getItem(QUALITY_KEY) as QualitySetting | null;
+    return saved && QUALITY_ORDER.includes(saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 
 export type RaceMode = 'race' | 'timetrial';
 
@@ -184,6 +200,14 @@ export class Game {
   private fpsFrames = 0;
   private fpsTime = 0;
   private diagTime = 0;
+  private qualitySetting: QualitySetting = loadQualitySetting();
+  private quality: QualityLevel = 'high';
+  private perfTime = 0;
+  private perfFrames = 0;
+  private perfGood = 0;
+  private perfUpgradeAt = 0;
+  private mapPreloadId = '';
+  private warmed = new WeakSet<THREE.Object3D>();
 
   constructor(canvas: HTMLCanvasElement) {
     const lobby = loadLobby();
@@ -273,6 +297,8 @@ export class Game {
       onRestart: () => this.restartRace(),
       onHome: () => this.goHome(),
     });
+    document.getElementById('pause-quality')?.addEventListener('click', () => this.cycleQuality());
+    this.applyQuality(this.qualitySetting === 'auto' ? 'high' : this.qualitySetting);
     this.applyMapAtmosphere(glbMapTheme(this.mapId));
     void this.setCarId(this.carId);
 
@@ -289,6 +315,7 @@ export class Game {
         void this.setCarId(id);
       },
       onTrack: (id) => this.setMap(id),
+      onPreloadTrack: (id) => this.preloadMap(id),
       onMode: (m) => this.setMode(m),
       onDifficulty: (d) => this.setDifficulty(d),
       onRubberBand: (on) => this.setRubberBand(on),
@@ -374,6 +401,7 @@ export class Game {
       racer.visual = visual;
       this.scene.add(visual.group);
       this.scene.environment = this.envTexture;
+      if (this.screen !== 'race') this.warmUpRacers();
     } catch (err) {
       console.error(`Gagal memuat model rival ${carId}`, err);
     }
@@ -695,6 +723,7 @@ export class Game {
         this.showcaseBoxT = 2;
       }
       this.menu?.setCarFailed(false);
+      if (this.home) this.warmUpRacers();
     } catch (err) {
       console.error(`Gagal memuat model mobil ${id}`, err);
       if (seq === this.carLoadSeq) {
@@ -711,6 +740,176 @@ export class Game {
         this.menu?.setCarLoading(false);
       }
     }
+  }
+
+  private applyQuality(level: QualityLevel) {
+    this.quality = level;
+    const dpr = window.devicePixelRatio || 1;
+    const pr = level === 'high' ? Math.min(dpr, MAX_PIXEL_RATIO) : level === 'medium' ? Math.min(dpr, 1) : Math.min(dpr, 0.7);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    // Toggling shadow casting would recompile every material, so the lowest level
+    // simply freezes the shadow map instead of turning shadows off.
+    this.renderer.shadowMap.autoUpdate = level !== 'low';
+    this.mapVisual?.setLightBudget(level === 'high' ? 6 : level === 'medium' ? 4 : 2);
+    this.perfTime = 0;
+    this.perfFrames = 0;
+    this.perfGood = 0;
+    this.updateQualityLabel();
+  }
+
+  private cycleQuality() {
+    const next = QUALITY_ORDER[(QUALITY_ORDER.indexOf(this.qualitySetting) + 1) % QUALITY_ORDER.length];
+    this.qualitySetting = next;
+    try {
+      localStorage.setItem(QUALITY_KEY, next);
+    } catch {
+      /* storage unavailable */
+    }
+    if (next !== 'auto') this.applyQuality(next);
+    else this.updateQualityLabel();
+    this.hud.flashNotice(`Kualitas grafis: ${QUALITY_LABEL[next]}`);
+  }
+
+  private updateQualityLabel() {
+    const el = document.getElementById('pause-quality');
+    if (el) el.textContent = `⚙ Kualitas Grafis: ${QUALITY_LABEL[this.qualitySetting]}`;
+  }
+
+  /** Adapt the quality level to the measured frame rate (auto mode only). */
+  private trackAutoQuality(dt: number) {
+    if (this.qualitySetting !== 'auto') return;
+    this.perfTime += dt;
+    this.perfFrames++;
+    if (this.perfTime < 1.5) return;
+    const fps = this.perfFrames / this.perfTime;
+    this.perfTime = 0;
+    this.perfFrames = 0;
+    const idx = QUALITY_LEVELS.indexOf(this.quality);
+    if (fps < 30 && idx > 0) {
+      this.perfGood = 0;
+      this.perfUpgradeAt = performance.now() + 20000;
+      this.applyQuality(QUALITY_LEVELS[idx - 1]);
+    } else if (fps > 56) {
+      this.perfGood++;
+      if (this.perfGood >= 4 && idx < QUALITY_LEVELS.length - 1 && performance.now() >= this.perfUpgradeAt) {
+        this.applyQuality(QUALITY_LEVELS[idx + 1]);
+      }
+    } else {
+      this.perfGood = 0;
+    }
+  }
+
+  /** Fetch the GLB map the player is browsing so race start is near-instant. */
+  preloadMap(id: string) {
+    const def = glbMapDef(id);
+    if (!def) return;
+    if (this.mapVisual?.id === id) {
+      this.warmUpRacers();
+      this.menu?.setTrackLoading(id, false);
+      return;
+    }
+    if (this.mapPreloadId === id) return;
+    this.mapPreloadId = id;
+    releasePreloadedGlbMaps(id);
+    const pending = preloadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
+    pending
+      .then((visual) => {
+        if (this.mapPreloadId !== id || this.mapVisual?.id === id) return;
+        // Warm the map with the full race light set so materials compile once.
+        this.warmUpRacers(() => this.warmUpMap(visual));
+        this.menu?.setTrackLoading(id, false);
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Warm every racer's visual with the full race light set (all cars visible) so
+   * the first race frame does not recompile every material.
+   */
+  private warmUpRacers(before?: () => void) {
+    if (this.screen === 'race') return;
+    // Wait until every rival has its real model so the light set is final.
+    if (this.racers.some((r) => !r.isPlayer && !r.visual.id)) return;
+    const hidden: THREE.Object3D[] = [];
+    for (const r of this.racers) {
+      if (!r.visual.group.visible) {
+        r.visual.group.visible = true;
+        hidden.push(r.visual.group);
+      }
+    }
+    try {
+      before?.();
+      for (const r of this.racers) {
+        if (!r.isPlayer) this.warmUpVisual(r.visual.group, true, true);
+      }
+    } finally {
+      for (const g of hidden) g.visible = false;
+    }
+  }
+
+  /** Render a car once off-screen so its shaders and geometry are uploaded before the race. */
+  private warmUpVisual(group: THREE.Object3D, atOrigin = false, force = false) {
+    if (this.warmed.has(group) && !force) return;
+    this.warmed.add(group);
+    const wasVisible = group.visible;
+    const pos = group.position.clone();
+    group.visible = true;
+    if (atOrigin) group.position.set(0, 0, 0);
+    if (!group.parent) this.scene.add(group);
+    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 60);
+    cam.position.set(4.2, 1.85, 5.0);
+    cam.lookAt(0, 0.6, 0);
+    const rt = new THREE.WebGLRenderTarget(64, 40, { type: THREE.HalfFloatType });
+    try {
+      this.renderer.setRenderTarget(rt);
+      this.renderer.render(this.scene, cam);
+    } catch (err) {
+      console.warn('Warm-up mobil gagal', err);
+    } finally {
+      this.renderer.setRenderTarget(null);
+      rt.dispose();
+      if (atOrigin) group.position.copy(pos);
+      group.visible = wasVisible;
+    }
+  }
+
+  /** Compile shaders, upload textures and warm GPU pipelines ahead of the first visible frame. */
+  private warmUpMap(visual: LoadedGlbMap) {
+    const group = visual.group;
+    const prev = this.mapVisual;
+    if (prev && prev.id !== visual.id) prev.group.visible = false;
+    const culled: THREE.Object3D[] = [];
+    group.traverse((o) => {
+      if (o.frustumCulled) {
+        o.frustumCulled = false;
+        culled.push(o);
+      }
+    });
+    group.visible = true;
+    this.scene.add(group);
+    const rt = new THREE.WebGLRenderTarget(64, 32, { type: THREE.HalfFloatType });
+    const cam = new THREE.PerspectiveCamera(70, 2, 0.1, 2000);
+    visual.update(0.02, 0, new THREE.Vector3(0, 0, 0));
+    try {
+      this.renderer.setRenderTarget(rt);
+      this.renderer.render(this.scene, cam);
+    } catch (err) {
+      console.warn('Warm-up peta gagal', err);
+    } finally {
+      this.renderer.setRenderTarget(null);
+      rt.dispose();
+      for (const o of culled) o.frustumCulled = true;
+      group.removeFromParent();
+      if (prev) prev.group.visible = true;
+    }
+  }
+
+  private renderFrame() {
+    if (this.quality === 'high') this.composer.render();
+    else this.renderer.render(this.scene, this.cameraRig.camera);
   }
 
   /** Switch to another GLB map (config-driven track + GLB world). */
@@ -774,6 +973,7 @@ export class Game {
     const seq = ++this.mapLoadSeq;
     const def = glbMapDef(this.mapId);
     if (!def) return;
+    if (this.screen === 'race') this.hud.setMapLoading(true);
     try {
       const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
       if (seq !== this.mapLoadSeq) {
@@ -781,7 +981,11 @@ export class Game {
         return;
       }
       this.mapVisual = visual;
+      if (this.mapPreloadId === def.id) this.mapPreloadId = '';
+      visual.setLightBudget(this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2);
       this.scene.add(visual.group);
+      this.menu?.setTrackLoading(def.id, false);
+      if (this.screen === 'race') this.hud.setMapLoading(false);
       if (visual.road && !getGlbRoadSurface(def.id)) {
         // Measure the visible road so colliders match the GLB road/barriers, then rebuild
         // physics + racers against it (the map visual we just loaded is kept).
@@ -987,7 +1191,7 @@ ${parts[2]}   ${parts[3]}`;
     if (this.showcaseBoxT > 1 || this.showcaseVisual !== this.player.visual) {
       this.showcaseVisual = this.player.visual;
       this.showcaseBoxT = 0;
-      this.showcaseBox.setFromObject(this.player.visual.group);
+      this.showcaseBox.copy(visualBox(this.player.visual.group));
     } else {
       this.showcaseBoxT += dt;
     }
@@ -1006,7 +1210,7 @@ ${parts[2]}   ${parts[3]}`;
     cam.fov = 42;
     cam.updateProjectionMatrix();
     this.renderer.info.reset();
-    this.composer.render();
+    this.renderFrame();
     this.autoExposure.update(dt, this.renderer.domElement);
     this.fpsFrames++;
     this.fpsTime += dt;
@@ -1234,8 +1438,9 @@ ${parts[2]}   ${parts[3]}`;
       this.updateVersusCamera(dt);
       this.renderVersus();
     } else {
-      this.composer.render();
+      this.renderFrame();
     }
+    if (!this.paused && !this.home) this.trackAutoQuality(dt);
     this.autoExposure.update(dt, this.renderer.domElement);
 
     this.fpsFrames++;

@@ -26,6 +26,8 @@ export interface MenuCallbacks {
   onDifficulty: (diff: Difficulty) => void;
   onRubberBand: (on: boolean) => void;
   onUiClick: () => void;
+  /** Called when the player points at a track so its GLB can be fetched ahead of time. */
+  onPreloadTrack?: (id: string) => void;
 }
 
 const STAT_ROWS: Array<{ key: keyof CarConfig['stats']; label: string }> = [
@@ -286,6 +288,7 @@ export class MenuFlow {
         <div class="track-grid" id="track-grid"></div>
         <div class="track-actions">
           <button type="button" class="menu-btn primary" data-action="start">▶ MULAI BALAP</button>
+          <div class="track-loading hidden" id="track-loading">◌ Menyiapkan trek…</div>
           <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
         </div>
       </section>
@@ -372,6 +375,10 @@ export class MenuFlow {
   }
 
   private bindEvents() {
+    this.root.addEventListener('pointerover', (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>('.track-card');
+      if (card?.dataset.track) this.cb.onPreloadTrack?.(card.dataset.track);
+    });
     this.root.addEventListener('click', (e) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff], [data-vs-p1], [data-vs-p2]');
       if (!target) return;
@@ -507,6 +514,7 @@ export class MenuFlow {
     this.renderCarStats();
     this.renderCarStrip();
     if (this.screenName === 'cars') this.preview.setCar(car.id);
+    else this.preview.preload(car.id);
     if (apply) this.cb.onCar(car.id);
   }
 
@@ -748,6 +756,8 @@ export class MenuFlow {
     if (screen === 'tracks') {
       this.ensureTrackInTier();
       this.renderTracks();
+      this.cb.onPreloadTrack?.(this.state.trackId);
+      this.setTrackLoading(this.state.trackId, true);
     }
     if (screen === 'difficulty') this.renderDifficulty();
     if (screen === 'cars') {
@@ -756,9 +766,20 @@ export class MenuFlow {
       const car = CAR_CONFIGS[this.carFocus] ?? CAR_CONFIGS[0];
       this.preview.setCar(car.id);
       this.preview.start();
+      // Warm the rest of the garage in the background so switching is instant.
+      this.preview.preloadAll(CAR_CONFIGS.map((c) => c.id));
     } else {
       this.preview.stop();
     }
+  }
+
+  /** Show/hide the "preparing track" hint on the track-select screen. */
+  setTrackLoading(id: string, loading: boolean) {
+    const el = this.root.querySelector<HTMLElement>('#track-loading');
+    if (!el) return;
+    const active = this.screenName === 'tracks' && this.state.trackId === id;
+    el.classList.toggle('hidden', !(active && loading));
+    el.classList.toggle('ready', !loading);
   }
 
   setHidden(hidden: boolean) {

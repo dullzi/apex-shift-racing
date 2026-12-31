@@ -18,6 +18,8 @@ export interface LoadedGlbMap {
   /** World-space triangulation of the drivable road, when the map's road meshes were found. */
   road: GlbRoadSurface | null;
   update(dt: number, elapsed: number, target?: THREE.Vector3): void;
+  /** Cap how many pooled street lights stay lit (0 disables them). */
+  setLightBudget(count: number): void;
   dispose(): void;
   stats: { instances: number; meshesCollapsed: number; lights: number };
 }
@@ -120,24 +122,117 @@ function collectLightSites(raw: unknown): LightSite[] {
   return sites;
 }
 
+/** Grid cell size (metres) for splitting instanced props so frustum culling can drop far ones. */
+const INSTANCE_CELL = 96;
+
+function cellKey(x: number, z: number): string {
+  return `${Math.floor(x / INSTANCE_CELL)},${Math.floor(z / INSTANCE_CELL)}`;
+}
+
+function nodeAnimated(root: THREE.Object3D, o: THREE.Object3D, animatedPrefixes: string[]): boolean {
+  for (let n: THREE.Object3D | null = o; n && n !== root.parent; n = n.parent) {
+    if (n.name) for (const prefix of animatedPrefixes) if (n.name.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+/** Split one InstancedMesh's instances into spatial cells (world-space matrices). */
+function splitInstanced(
+  root: THREE.Object3D,
+  im: THREE.InstancedMesh,
+  animatedPrefixes: string[],
+): number {
+  im.updateMatrixWorld(true);
+  // An animated instanced node moves as a whole; keep it intact and recalculate its matrix every frame.
+  if (nodeAnimated(root, im, animatedPrefixes) || im.count <= 12) {
+    im.frustumCulled = true;
+    return 0;
+  }
+  const mat = new THREE.Matrix4();
+  const worldMat = new THREE.Matrix4();
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const pos = new THREE.Vector3();
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < im.count; i++) {
+    im.getMatrixAt(i, mat);
+    worldMat.multiplyMatrices(im.matrixWorld, mat);
+    pos.setFromMatrixPosition(worldMat);
+    const key = cellKey(pos.x, pos.z);
+    const list = buckets.get(key);
+    if (list) list.push(i);
+    else buckets.set(key, [i]);
+  }
+  if (buckets.size <= 1) {
+    im.frustumCulled = true;
+    return 0;
+  }
+  const geometry = im.geometry;
+  const material = im.material as THREE.Material;
+  let chunks = 0;
+  for (const indices of buckets.values()) {
+    const chunk = new THREE.InstancedMesh(geometry, material, indices.length);
+    chunk.name = im.name;
+    for (let k = 0; k < indices.length; k++) {
+      im.getMatrixAt(indices[k], mat);
+      worldMat.multiplyMatrices(im.matrixWorld, mat).premultiply(rootInv);
+      chunk.setMatrixAt(k, worldMat);
+    }
+    chunk.instanceMatrix.needsUpdate = true;
+    chunk.castShadow = im.castShadow && indices.length <= 24;
+    chunk.receiveShadow = im.receiveShadow;
+    chunk.frustumCulled = true;
+    root.add(chunk);
+    chunks++;
+  }
+  im.removeFromParent();
+  return chunks;
+}
+
+function chunkGpuInstances(root: THREE.Object3D, animatedPrefixes: string[]): number {
+  const instanced: THREE.InstancedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) instanced.push(o as THREE.InstancedMesh);
+  });
+  let chunks = 0;
+  for (const im of instanced) chunks += splitInstanced(root, im, animatedPrefixes);
+  return chunks;
+}
+
+/**
+ * Drop node-tree branches left empty after instancing. The renderer walks every
+ * node each frame, so pruning tens of thousands of empty empties saves CPU time.
+ */
+function pruneEmptyBranches(root: THREE.Object3D, animatedPrefixes: string[], animatedNames: Set<string>) {
+  const visit = (o: THREE.Object3D): boolean => {
+    let hasChild = false;
+    for (let i = o.children.length - 1; i >= 0; i--) {
+      if (visit(o.children[i])) hasChild = true;
+      else o.remove(o.children[i]);
+    }
+    if ((o as THREE.Mesh).isMesh) return true;
+    if (o.name && (animatedNames.has(o.name) || animatedPrefixes.some((prefix) => o.name.startsWith(prefix)))) return true;
+    return hasChild;
+  };
+  for (let i = root.children.length - 1; i >= 0; i--) {
+    if (!visit(root.children[i])) root.remove(root.children[i]);
+  }
+}
+
 /**
  * Collapse repeated static props that share the exact same geometry + material
- * into a single InstancedMesh to cut draw calls on the huge GLB node trees.
+ * into InstancedMeshes to cut draw calls on the huge GLB node trees. Groups are
+ * split per world cell so off-screen clusters are frustum-culled.
  */
 function collapseInstances(root: THREE.Object3D, animatedPrefixes: string[]): { instances: number; meshesCollapsed: number } {
   const groups = new Map<string, THREE.Mesh[]>();
-  const animated = (o: THREE.Object3D | null): boolean => {
-    for (let n: THREE.Object3D | null = o; n && n !== root.parent; n = n.parent) {
-      if (n.name) for (const prefix of animatedPrefixes) if (n.name.startsWith(prefix)) return true;
-    }
-    return false;
-  };
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || (mesh as any).isSkinnedMesh || !mesh.geometry || !mesh.material) return;
+    if (!mesh.isMesh || (mesh as any).isSkinnedMesh || (mesh as any).isInstancedMesh) return;
+    if (!mesh.geometry || !mesh.material) return;
     if (Array.isArray(mesh.material) || mesh.geometry.morphAttributes?.position?.length) return;
-    if (animated(mesh)) return;
-    const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
+    if (nodeAnimated(root, mesh, animatedPrefixes)) return;
+    const p = mesh.matrixWorld.elements;
+    const key = `${mesh.geometry.uuid}|${(mesh.material as THREE.Material).uuid}|${cellKey(p[12], p[14])}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
     const list = groups.get(key);
     if (list) list.push(mesh);
     else groups.set(key, [mesh]);
@@ -148,9 +243,9 @@ function collapseInstances(root: THREE.Object3D, animatedPrefixes: string[]): { 
     if (list.length < 3) continue;
     const first = list[0];
     const inst = new THREE.InstancedMesh(first.geometry, first.material as THREE.Material, list.length);
-    inst.castShadow = first.castShadow;
+    inst.castShadow = first.castShadow && list.length <= 24;
     inst.receiveShadow = first.receiveShadow;
-    inst.frustumCulled = false;
+    inst.frustumCulled = true;
     for (let i = 0; i < list.length; i++) {
       inst.setMatrixAt(i, list[i].matrixWorld);
       list[i].removeFromParent();
@@ -163,7 +258,40 @@ function collapseInstances(root: THREE.Object3D, animatedPrefixes: string[]): { 
   return { instances, meshesCollapsed };
 }
 
+const preloadCache = new Map<string, Promise<LoadedGlbMap>>();
+
+/** Fetch and build a map ahead of time (e.g. while the player browses tracks). */
+export function preloadGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, anisotropy = 1): Promise<LoadedGlbMap> {
+  let pending = preloadCache.get(def.id);
+  if (!pending) {
+    pending = buildGlbMap(def, envIntensity, lampScale, anisotropy);
+    preloadCache.set(def.id, pending);
+    pending.catch(() => {
+      if (preloadCache.get(def.id) === pending) preloadCache.delete(def.id);
+    });
+  }
+  return pending;
+}
+
+/** Drop preloaded maps the player did not pick so their GPU memory is freed. */
+export function releasePreloadedGlbMaps(keepId?: string) {
+  for (const [id, pending] of [...preloadCache]) {
+    if (id === keepId) continue;
+    preloadCache.delete(id);
+    pending.then((visual) => visual.dispose()).catch(() => {});
+  }
+}
+
 export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, anisotropy = 1): Promise<LoadedGlbMap> {
+  const pending = preloadCache.get(def.id);
+  if (pending) {
+    preloadCache.delete(def.id);
+    return pending;
+  }
+  return buildGlbMap(def, envIntensity, lampScale, anisotropy);
+}
+
+async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, anisotropy = 1): Promise<LoadedGlbMap> {
   const gltf = await loader.loadAsync(def.glb);
   const group = new THREE.Group();
   group.name = `GlbMap_${def.id}`;
@@ -207,7 +335,14 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
   }
   // Extract the road triangulation before instance collapsing renames/merges mesh nodes.
   const road = extractRoadMesh(root, def.roadPattern);
+  // Animated instanced nodes must stay whole; split the rest per world cell for culling.
+  const gpuChunks = chunkGpuInstances(root, animatedPrefixes);
   const collapsed = collapseInstances(root, animatedPrefixes);
+  const animatedNames = new Set<string>();
+  for (const clip of gltf.animations ?? []) {
+    for (const track of clip.tracks) animatedNames.add(track.name.split('.')[0]);
+  }
+  pruneEmptyBranches(root, animatedPrefixes, animatedNames);
   group.add(root);
 
   let mixer: THREE.AnimationMixer | null = null;
@@ -237,13 +372,18 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
     pool.push(l);
   }
   let lightTimer = 0;
+  let lightBudget = pool.length;
 
   let time = 0;
   return {
     id: def.id,
     group,
     road,
-    stats: { instances: collapsed.instances, meshesCollapsed: collapsed.meshesCollapsed, lights: pool.length },
+    stats: { instances: collapsed.instances + gpuChunks, meshesCollapsed: collapsed.meshesCollapsed, lights: pool.length },
+    setLightBudget(count: number) {
+      lightBudget = Math.max(0, Math.min(pool.length, count));
+      if (!lightBudget) for (const l of pool) l.visible = false;
+    },
     update(dt: number, _elapsed: number, target?: THREE.Vector3) {
       time += dt;
       if (pool.length && target) {
@@ -257,7 +397,7 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
           for (let k = 0; k < pool.length; k++) {
             const hit = nearest[k];
             const light = pool[k];
-            if (!hit || lampScale <= 0.01) {
+            if (!hit || k >= lightBudget || lampScale <= 0.01) {
               light.visible = false;
               continue;
             }
