@@ -11,7 +11,46 @@ export type { CarConfig };
 export { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS };
 
 const loader = new GLTFLoader();
-const cache = new Map<string, Promise<THREE.Group>>();
+interface CarEntry {
+  promise: Promise<THREE.Group>;
+  users: number;
+  lastUsed: number;
+  scene?: THREE.Group;
+}
+const cache = new Map<string, CarEntry>();
+/** Decoded car scenes cached at once; unreferenced ones are evicted oldest-first beyond this. */
+const CAR_CACHE_LIMIT = 8;
+
+function disposeCarScene(root: THREE.Object3D) {
+  const mats = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const m = mesh.material;
+    if (Array.isArray(m)) m.forEach((x) => mats.add(x));
+    else if (m) mats.add(m);
+  });
+  for (const mat of mats) {
+    for (const value of Object.values(mat)) {
+      const tex = value as THREE.Texture;
+      if (tex && (tex as any).isTexture) tex.dispose();
+    }
+    mat.dispose();
+  }
+}
+
+function trimCarCache() {
+  if (cache.size <= CAR_CACHE_LIMIT) return;
+  const evictable = [...cache.entries()]
+    .filter(([, e]) => e.users <= 0 && e.scene)
+    .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+  while (cache.size > CAR_CACHE_LIMIT && evictable.length) {
+    const [id, entry] = evictable.shift()!;
+    cache.delete(id);
+    if (entry.scene) disposeCarScene(entry.scene);
+  }
+}
 
 function isMeshVisible(mesh: THREE.Mesh): boolean {
   for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
@@ -119,6 +158,9 @@ function convertMaterial(
     phys.opacity = Math.min(phys.opacity, 0.55);
     phys.depthWrite = false;
   }
+  // Glass and translucent decals sit flush on the body; never write depth for them
+  // so they cannot z-fight the panels or each other across frames.
+  if (material.transparent && material.depthWrite) material.depthWrite = false;
   const pbr = material as THREE.MeshStandardMaterial;
   if ('envMapIntensity' in material) pbr.envMapIntensity = 1.0;
   return material;
@@ -130,6 +172,9 @@ function setupMeshes(root: THREE.Object3D, config: CarConfig) {
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // Skinned cars (SLK 55, AMG GT3, Black Series) keep bind-pose bounds that can
+    // drop the whole body at the screen edge; cars are cheap, so never cull them.
+    mesh.frustumCulled = false;
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map((m) => convertMaterial(m, mesh.name, config));
     } else if (mesh.material) {
@@ -316,31 +361,52 @@ async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
 export function preloadCar(id: string): Promise<void> {
   const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
   if (!config) return Promise.resolve();
-  let pending = cache.get(id);
-  if (!pending) {
-    pending = loadCarSceneUncached(config);
-    cache.set(id, pending);
-    // A failed load should not poison the cache.
-    pending.catch(() => {
-      if (cache.get(id) === pending) cache.delete(id);
+  let entry = cache.get(id);
+  if (!entry) {
+    const promise = loadCarSceneUncached(config);
+    entry = { promise, users: 0, lastUsed: performance.now() };
+    cache.set(id, entry);
+    promise.then((scene) => { entry!.scene = scene; }).catch(() => {
+      // A failed load should not poison the cache.
+      if (cache.get(id) === entry) cache.delete(id);
     });
   }
-  return pending.then(() => undefined);
+  return entry.promise.then(() => undefined);
 }
 
 export async function getCarVisual(id: string): Promise<CarVisual> {
   const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
   if (!config) throw new Error(`Unknown car id: ${id}`);
   await preloadCar(id);
-  const pending = cache.get(id);
-  if (!pending) throw new Error(`Car failed to load: ${id}`);
+  const entry = cache.get(id);
+  if (!entry) throw new Error(`Car failed to load: ${id}`);
   // Each consumer gets its own group so the player and rivals sharing a model
   // can move and show/hide independently.
   // SkeletonUtils keeps skinned models (e.g. SLK 55) bound to their cloned bones.
-  const road = cloneSkinned(await pending) as THREE.Group;
+  const road = cloneSkinned(await entry.promise) as THREE.Group;
   const visual = buildVisual(config, road, collectWheelPivots(road));
   visual.sharedResources = true;
+  visual.carCacheId = id;
+  entry.users++;
+  entry.lastUsed = performance.now();
+  trimCarCache();
   return visual;
+}
+
+/** Drop a consumer's reference to a cached car scene; unreferenced scenes may then be evicted. */
+export function releaseCarVisual(visual: CarVisual): void {
+  const id = visual.carCacheId;
+  if (!id) return;
+  visual.carCacheId = undefined;
+  releaseCarById(id);
+}
+
+export function releaseCarById(id: string): void {
+  const entry = cache.get(id);
+  if (!entry) return;
+  entry.users = Math.max(0, entry.users - 1);
+  entry.lastUsed = performance.now();
+  trimCarCache();
 }
 
 /** Kick off the network fetch + parse for every car in the roster. */

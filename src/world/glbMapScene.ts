@@ -7,6 +7,8 @@ import { finishAsset, startAsset, updateAsset } from '../core/assetProgress';
 
 const loader = new GLTFLoader();
 
+const FOLIAGE_RE = /foliage|leaf|leaves|plant|grass|tree|bush|ivy/i;
+
 interface AmbientAnim {
   nodes: THREE.Object3D[];
   base: Array<{ pos: THREE.Vector3; rot: THREE.Euler }>;
@@ -319,15 +321,24 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
     // draw calls in the shadow pass for almost no visible gain.
     if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
     const r = mesh.geometry.boundingSphere ? mesh.geometry.boundingSphere.radius : 0;
-    mesh.castShadow = r < 16;
-    mesh.receiveShadow = true;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    // Huge terrain/road shells add little visible shadow but double their vertex cost.
+    mesh.castShadow = r < 10 && !mats.some((m) => m && m.transparent && m.opacity < 0.99);
+    mesh.receiveShadow = true;
     for (const mat of mats) {
       if (!mat) continue;
       const std = mat as THREE.MeshStandardMaterial;
       if (std.isMeshStandardMaterial) {
         std.envMapIntensity = envIntensity;
         std.needsUpdate = true;
+      }
+      // Alpha-blended foliage cards are sorted and depth-write-off per frame; an alpha
+      // cutout is cheaper, z-correct and lets the early-z test reject occluded pixels.
+      if (mat.transparent && mat.opacity < 0.999 && mat.alphaTest === 0 && FOLIAGE_RE.test(mat.name || '')) {
+        mat.transparent = false;
+        mat.alphaTest = 0.5;
+        mat.depthWrite = true;
+        mat.needsUpdate = true;
       }
       for (const value of Object.values(mat)) {
         const tex = value as THREE.Texture;

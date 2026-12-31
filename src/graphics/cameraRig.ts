@@ -37,7 +37,7 @@ export class CameraRig {
   private carPos = new THREE.Vector3();
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.08, 900);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.25, 3000);
     this.camera.position.set(0, 6, -12);
     this.cockpit = new Cockpit();
     this.camera.add(this.cockpit.group);

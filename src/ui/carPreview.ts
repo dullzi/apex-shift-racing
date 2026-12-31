@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { getCarVisual, visualBox } from '../graphics/glbCars';
+import { getCarVisual, releaseCarById, visualBox } from '../graphics/glbCars';
 import { getAssetFraction, subscribeAssetProgress } from '../core/assetProgress';
+import { scheduleIdle } from '../core/preloadQueue';
 
 export type PreviewStatus = 'loading' | 'ready' | 'failed';
 
@@ -25,7 +26,6 @@ export class CarPreview {
   private prepared = new Map<string, PreparedCar>();
   private preparing = new Map<string, Promise<PreparedCar>>();
   private preloadQueue: string[] = [];
-  private preloadTimer = 0;
   private preloading = false;
   private preloadAllPromise: Promise<void> | null = null;
   private preloadAllDone: (() => void) | null = null;
@@ -157,37 +157,37 @@ export class CarPreview {
     void this.prepare(id).catch(() => {});
   }
 
-  /** Preload every car one by one, yielding to the render loop between parses. */
+  /** Preload every car one by one on idle callbacks so parsing never blocks the UI. */
   preloadAll(ids: string[]): Promise<void> {
-    const pending = ids.filter((id) => !this.prepared.has(id) && !this.preloadQueue.includes(id));
-    if (pending.length) this.preloadQueue.push(...pending);
+    const queued = ids.filter((id) => !this.prepared.has(id) && !this.preparing.has(id) && !this.preloadQueue.includes(id));
+    this.preloadQueue.push(...queued);
     if (!this.preloadQueue.length) return Promise.resolve();
     if (!this.preloadAllPromise) {
       let resolve!: () => void;
       this.preloadAllPromise = new Promise<void>((r) => (resolve = r));
       this.preloadAllDone = resolve;
     }
-    if (!this.preloadTimer && !this.preloading) {
-      this.preloadTimer = window.setTimeout(() => this.pumpPreload(), 120);
+    if (!this.preloading) {
+      this.preloading = true;
+      this.pumpPreload();
     }
     return this.preloadAllPromise;
   }
 
   private pumpPreload() {
-    this.preloadTimer = 0;
     const next = this.preloadQueue.shift();
     if (!next) {
+      this.preloading = false;
       this.finishPreload();
       return;
     }
-    this.preloading = true;
-    void this.prepare(next)
-      .catch(() => {})
-      .finally(() => {
+    void scheduleIdle(() => this.prepare(next).catch(() => {}), 2).then(() => {
+      if (this.preloadQueue.length) this.pumpPreload();
+      else {
         this.preloading = false;
-        if (this.preloadQueue.length) this.preloadTimer = window.setTimeout(() => this.pumpPreload(), 60);
-        else this.finishPreload();
-      });
+        this.finishPreload();
+      }
+    });
   }
 
   private finishPreload() {
@@ -320,9 +320,11 @@ export class CarPreview {
 
   dispose() {
     this.stop();
-    if (this.preloadTimer) window.clearTimeout(this.preloadTimer);
     this.preloadQueue = [];
+    this.preloading = false;
     this.finishPreload();
+    for (const id of this.prepared.keys()) releaseCarById(id);
+    this.prepared.clear();
     this.resizeObserver.disconnect();
     this.renderer.dispose();
     this.envTexture.dispose();

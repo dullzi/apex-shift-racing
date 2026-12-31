@@ -38,7 +38,9 @@ import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
-import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, visualBox } from '../graphics/glbCars';
+import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
+import { scheduleIdle, whenIdle } from './preloadQueue';
+import { trackTiers } from '../ui/trackTiers';
 import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
@@ -228,6 +230,9 @@ export class Game {
   private loadingOverlayTask = 0;
   private readonly pendingLoads = new Set<Promise<void>>();
   private warmed = new WeakSet<THREE.Object3D>();
+  private shadowFrame = 0;
+  private prefetching = false;
+  private prefetchStop = false;
 
   constructor(canvas: HTMLCanvasElement) {
     const lobby = loadLobby();
@@ -460,10 +465,16 @@ export class Game {
 
   private async loadRacerGlb(racer: Racer, carId: string) {
     try {
+      // Outside a race the rivals are hidden, so let the selected car load first.
+      if (this.screen !== 'race') await whenIdle();
       const visual = await getCarVisual(carId);
       if (!this.racers.includes(racer)) return;
       this.scene.remove(racer.visual.group);
       disposeCarMesh(racer.visual);
+      if (!racer.isPlayer && this.quality !== 'high') {
+        visual.headlight.visible = false;
+        visual.underglow.visible = false;
+      }
       racer.visual = visual;
       this.scene.add(visual.group);
       this.scene.environment = this.envTexture;
@@ -480,6 +491,7 @@ export class Game {
     for (const racer of this.racers.slice(1)) {
       this.scene.remove(racer.visual.group);
       disposeCarMesh(racer.visual);
+      releaseCarVisual(racer.visual);
       this.world.removeRigidBody(racer.vehicle.body);
     }
     this.racers.length = 1;
@@ -579,6 +591,7 @@ export class Game {
     if (this.player2) {
       this.scene.remove(this.player2.visual.group);
       disposeCarMesh(this.player2.visual);
+      releaseCarVisual(this.player2.visual);
       this.world.removeRigidBody(this.player2.vehicle.body);
       const idx = this.racers.indexOf(this.player2);
       if (idx >= 0) this.racers.splice(idx, 1);
@@ -592,6 +605,7 @@ export class Game {
 
   private enterMenu(screen: MenuScreen) {
     this.exitVersus();
+    this.prefetchStop = false;
     this.screen = screen;
     this.home = true;
     this.paused = false;
@@ -640,6 +654,7 @@ export class Game {
     this.exitVersus();
     this.screen = 'race';
     this.home = false;
+    this.prefetchStop = true;
     this.menu.setHidden(true);
     document.getElementById('hud')?.classList.remove('menu-open');
     this.restoreRaceRender();
@@ -1075,10 +1090,19 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setPixelRatio(pr);
     this.composer.setSize(window.innerWidth, window.innerHeight);
-    // Toggling shadow casting would recompile every material, so the lowest level
-    // simply freezes the shadow map instead of turning shadows off.
-    this.renderer.shadowMap.autoUpdate = level !== 'low';
-    this.mapVisual?.setLightBudget(level === 'high' ? 6 : level === 'medium' ? 4 : 2);
+    // Toggling shadow casting would recompile every material, so lower levels shrink
+    // the shadow map and update it less often instead of turning shadows off.
+    this.renderer.shadowMap.autoUpdate = level === 'high';
+    const shadowSize = level === 'high' ? 2048 : 1024;
+    const shadow = this.lights.sun.shadow;
+    if (shadow.mapSize.x !== shadowSize) {
+      shadow.mapSize.set(shadowSize, shadowSize);
+      shadow.map?.dispose();
+      shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    }
+    shadow.needsUpdate = true;
+    this.mapVisual?.setLightBudget(level === 'high' ? 6 : level === 'medium' ? 2 : 1);
+    this.applyCarLightQuality();
     this.perfTime = 0;
     this.perfFrames = 0;
     this.perfGood = 0;
@@ -1101,6 +1125,36 @@ export class Game {
   private updateQualityLabel() {
     const el = document.getElementById('pause-quality');
     if (el) el.textContent = `⚙ Kualitas Grafis: ${QUALITY_LABEL[this.qualitySetting]}`;
+  }
+
+  /** Rival headlights/underglow are the most expensive dynamic lights; keep them on high only. */
+  private applyCarLightQuality() {
+    const on = this.quality === 'high';
+    for (const r of this.racers) {
+      if (r.isPlayer) continue;
+      if (r.visual.headlight) r.visual.headlight.visible = on;
+      if (r.visual.underglow) r.visual.underglow.visible = on;
+    }
+  }
+
+  /** Warm the HTTP cache of the other maps in the current tier while the player browses. */
+  private prefetchTierMaps() {
+    if (this.prefetching) return;
+    this.prefetching = true;
+    const ids = (trackTiers()[this.difficulty] ?? GLB_MAP_ORDER).filter((id) => id !== this.mapId);
+    void scheduleIdle(async () => {
+      try {
+        for (const id of ids) {
+          if (this.screen === 'race' || this.prefetchStop) return;
+          const def = glbMapDef(id);
+          if (!def) continue;
+          try { await fetch(def.glb, { priority: 'low' } as RequestInit); } catch { /* offline/cached */ }
+          await new Promise((res) => window.setTimeout(res, 600));
+        }
+      } finally {
+        this.prefetching = false;
+      }
+    }, 3);
   }
 
   /** Adapt the quality level to the measured frame rate (auto mode only). */
@@ -1140,6 +1194,7 @@ export class Game {
     this.mapPreloadId = id;
     releasePreloadedGlbMaps(id);
     const pending = preloadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
+    this.prefetchTierMaps();
     pending
       .then((visual) => {
         if (this.mapPreloadId !== id || this.mapVisual?.id === id) return;
@@ -1266,6 +1321,7 @@ export class Game {
     for (const r of this.racers) {
       this.scene.remove(r.visual.group);
       disposeCarMesh(r.visual);
+      releaseCarVisual(r.visual);
       this.world.removeRigidBody(r.vehicle.body);
     }
     this.racers.length = 0;
@@ -1791,6 +1847,10 @@ ${parts[2]}   ${parts[3]}`;
       this.buildRaceView(),
     );
 
+    if (this.quality === 'medium') {
+      this.shadowFrame = (this.shadowFrame + 1) % 2;
+      this.lights.sun.shadow.needsUpdate = this.shadowFrame === 0;
+    }
     this.renderer.info.reset();
     if (this.versus && this.player2 && this.cameraRig2) this.updateVersusCamera(dt);
     if (this.celebration) {
