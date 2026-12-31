@@ -1407,6 +1407,37 @@
 
 #versus-result .btn {
   font-family: var(--display);
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: rgba(10, 10, 12, 0.85);
+  border: 1px solid rgba(245, 245, 245, 0.32);
   border-radius: 1px;
+  padding: 11px 22px;
+  cursor: pointer;
   transform: skewX(-10deg);
+  box-shadow: none;
+}
+
+#versus-result .btn.primary,
+#versus-result .btn:first-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0a0a0c;
+}
+
+#versus-result .btn:hover {
+  border-color: var(--paper);
+  background: rgba(245, 245, 245, 0.12);
+  color: #fff;
+}
+
+#versus-result .btn.primary:hover,
+#versus-result .btn:first-child:hover {
+  background: #ff7442;
+  border-color: #ff7442;
+  color: #0a0a0c;
 }
