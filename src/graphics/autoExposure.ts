@@ -48,7 +48,8 @@ export class AutoExposure {
   update(dt: number, source: HTMLCanvasElement) {
     if (dt <= 0) return;
     this.accum += dt;
-    if (this.accum < 0.25) return;
+    // Reading the WebGL canvas back stalls the GPU; twice a second is plenty.
+    if (this.accum < 0.6) return;
     const elapsed = this.accum;
     const avg = Math.min(0.95, Math.max(0.03, this.sampleFrame(source)));
     this.accum = 0;

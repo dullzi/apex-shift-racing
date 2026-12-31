@@ -16,6 +16,7 @@ export interface CarVisual {
   exhausts: THREE.Vector3[];
   /** Meshes share geometry/materials with a cached template, so they must not be disposed. */
   sharedResources?: boolean;
+  carCacheId?: string;
   /** GLB cars keep their modelled wheels as pivots inside the model, in FL, FR, RL, RR order. */
   glbWheels?: GlbWheelPivot[];
   /** Procedural stand-in shown only if the real GLB model fails to load. */
