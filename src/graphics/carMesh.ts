@@ -14,6 +14,8 @@ export interface CarVisual {
   underglow: THREE.PointLight;
   /** Exhaust tip positions in car-local (physics body) coordinates. */
   exhausts: THREE.Vector3[];
+  /** Meshes share geometry/materials with a cached template, so they must not be disposed. */
+  sharedResources?: boolean;
 }
 
 export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
@@ -106,6 +108,7 @@ export function updateCarVisual(
 }
 
 export function disposeCarMesh(visual: CarVisual) {
+  if (visual.sharedResources) return;
   visual.group.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) {

@@ -8,7 +8,7 @@ export type { CarConfig };
 export { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS };
 
 const loader = new GLTFLoader();
-const cache = new Map<string, Promise<CarVisual>>();
+const cache = new Map<string, Promise<THREE.Group>>();
 
 function isMeshVisible(mesh: THREE.Mesh): boolean {
   for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
@@ -141,7 +141,7 @@ function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
   };
 }
 
-async function loadCarVisualUncached(config: CarConfig): Promise<CarVisual> {
+async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
   const gltf = await loader.loadAsync(config.filePath);
   const root = gltf.scene;
   // The cockpit camera uses its own overlay, so the modelled interior is dead weight.
@@ -175,22 +175,27 @@ async function loadCarVisualUncached(config: CarConfig): Promise<CarVisual> {
   road.position.y = -BODY_ORIGIN_HEIGHT;
   road.add(spin);
 
-  return buildVisual(config, road);
+  return road;
 }
 
-export function getCarVisual(id: string): Promise<CarVisual> {
+export async function getCarVisual(id: string): Promise<CarVisual> {
   const config = (CAR_CONFIG_BY_ID as Record<string, CarConfig>)[id];
-  if (!config) return Promise.reject(new Error(`Unknown car id: ${id}`));
+  if (!config) throw new Error(`Unknown car id: ${id}`);
   let pending = cache.get(id);
   if (!pending) {
-    pending = loadCarVisualUncached(config);
+    pending = loadCarSceneUncached(config);
     cache.set(id, pending);
     // A failed load should not poison the cache.
     pending.catch(() => {
       if (cache.get(id) === pending) cache.delete(id);
     });
   }
-  return pending;
+  // Each consumer gets its own group so the player and rivals sharing a model
+  // can move and show/hide independently.
+  const road = (await pending).clone(true);
+  const visual = buildVisual(config, road);
+  visual.sharedResources = true;
+  return visual;
 }
 
 export function isCarCached(id: string): boolean {
