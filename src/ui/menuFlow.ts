@@ -5,7 +5,7 @@ import { buildTrackData } from '../world/track';
 import { CarPreview, type PreviewStatus } from './carPreview';
 import { TIER_DESCRIPTION, TIER_LABEL, TIER_ORDER, tierOfTrack, trackTiers } from './trackTiers';
 
-export type MenuScreen = 'home' | 'cars' | 'tracks' | 'difficulty' | 'controls' | 'goodbye';
+export type MenuScreen = 'home' | 'cars' | 'tracks' | 'difficulty' | 'controls' | 'versus' | 'goodbye';
 export type RaceMode = 'race' | 'timetrial';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -19,6 +19,7 @@ export interface LobbyState {
 
 export interface MenuCallbacks {
   onStart: () => void;
+  onStartVersus: (car1: string, car2: string) => void;
   onCar: (id: string) => void;
   onTrack: (id: string) => void;
   onMode: (mode: RaceMode) => void;
@@ -169,11 +170,15 @@ export class MenuFlow {
   private previewStatus: 'ready' | 'loading' | 'failed' = 'ready';
   private preview: CarPreview;
   private pendingTrackFix = false;
+  private versusP1: string;
+  private versusP2: string;
   private hidden = true;
 
   constructor(state: LobbyState, callbacks: MenuCallbacks) {
     this.state = { ...state };
     this.cb = callbacks;
+    this.versusP1 = state.carId;
+    this.versusP2 = CAR_CONFIGS.find((c) => c.id !== state.carId)?.id ?? CAR_CONFIGS[0].id;
     const root = document.createElement('div');
     root.id = 'menu-root';
     root.innerHTML = `
@@ -183,28 +188,20 @@ export class MenuFlow {
           <h1 class="menu-title">NEON<span>APEX</span></h1>
           <p class="menu-tagline">Kebut malam di kota neon. Pilih mobil, pilih trek, gas sampai finish.</p>
           <nav class="menu-nav">
-            <button type="button" class="menu-btn primary" data-action="race"><span class="mb-key">▶</span> BALAP</button>
-            <button type="button" class="menu-btn" data-action="cars"><span class="mb-key">01</span> GARASI</button>
-            <button type="button" class="menu-btn" data-action="tracks"><span class="mb-key">02</span> PILIH TREK</button>
-            <button type="button" class="menu-btn" data-action="controls"><span class="mb-key">03</span> KONTROL</button>
-            <button type="button" class="menu-btn ghost" data-action="quit"><span class="mb-key">✕</span> KELUAR</button>
+            <button type="button" class="menu-item selected" data-action="race">SOLO RACE</button>
+            <button type="button" class="menu-item" data-action="versus">1 VS 1 VERSUS</button>
+            <button type="button" class="menu-item" data-action="cars">GARAGE</button>
+            <button type="button" class="menu-item" data-action="tracks">TRACKS</button>
+            <button type="button" class="menu-item" data-action="controls">CONTROLS</button>
           </nav>
           <div class="menu-hint"><kbd>↑</kbd><kbd>↓</kbd> pilih · <kbd>Enter</kbd> buka · <kbd>Esc</kbd> kembali</div>
         </div>
-        <div class="menu-home-right">
-          <div class="menu-card lobby-card">
-            <div class="lc-label">Armada Terpilih</div>
-            <div class="lc-car" id="home-car-name">—</div>
-            <div class="lc-sub" id="home-car-class">—</div>
-            <div class="lc-divider"></div>
-            <div class="lc-label">Trek</div>
-            <div class="lc-track" id="home-track-name">—</div>
-            <div class="lc-sub" id="home-track-meta">—</div>
-            <div class="lc-divider"></div>
-            <div class="lc-row"><span>Mode</span><b id="home-mode">Balapan</b></div>
-            <div class="lc-row"><span>Kesulitan</span><b id="home-diff">Normal</b></div>
-            <div class="lc-row"><span>Rubber band</span><b id="home-rb">Aktif</b></div>
-          </div>
+        <div class="telemetry-strip">
+          <span class="ts-group"><b id="home-car-name">—</b><i>|</i><span id="home-car-class">CLASS —</span></span>
+          <span class="ts-sep"></span>
+          <span class="ts-group"><span class="ts-label">TRACK</span><b id="home-track-name">—</b></span>
+          <span class="ts-sep"></span>
+          <span class="ts-group"><span class="ts-label">MODE</span><b id="home-mode">SOLO RACE</b></span>
         </div>
       </section>
 
@@ -293,6 +290,36 @@ export class MenuFlow {
         </div>
       </section>
 
+      <section class="menu-screen" data-screen="versus">
+        <div class="menu-head">
+          <div>
+            <div class="menu-kicker">Local Split-Screen · 2 Pemain</div>
+            <h1 class="menu-title small">1 VS 1 <span>VERSUS</span></h1>
+          </div>
+          <button type="button" class="menu-back" data-action="back">← Kembali</button>
+        </div>
+        <div class="versus-grid">
+          <div class="vs-pick vs-pick-p1">
+            <div class="vp-head"><span class="vp-tag">P1</span><span class="vp-keys">W A S D · SHIFT KIRI = NOS · SPACE = DRIFT</span></div>
+            <div class="vp-name" id="vs-pick-p1-name">—</div>
+            <div class="vp-sub" id="vs-pick-p1-class">—</div>
+            <div class="vp-stats" id="vs-pick-p1-stats"></div>
+            <div class="vp-arrows"><button type="button" class="vp-arrow" data-vs-p1="-1">◀ A</button><span>PILIH MOBIL P1</span><button type="button" class="vp-arrow" data-vs-p1="1">D ▶</button></div>
+          </div>
+          <div class="vs-pick vs-pick-p2">
+            <div class="vp-head"><span class="vp-tag">P2</span><span class="vp-keys">PANAH · SHIFT KANAN = NOS · "/" = DRIFT</span></div>
+            <div class="vp-name" id="vs-pick-p2-name">—</div>
+            <div class="vp-sub" id="vs-pick-p2-class">—</div>
+            <div class="vp-stats" id="vs-pick-p2-stats"></div>
+            <div class="vp-arrows"><button type="button" class="vp-arrow" data-vs-p2="-1">◀ ←</button><span>PILIH MOBIL P2</span><button type="button" class="vp-arrow" data-vs-p2="1">→ ▶</button></div>
+          </div>
+        </div>
+        <div class="setup-actions">
+          <button type="button" class="menu-btn primary" data-action="start-versus">▶ MULAI 1 VS 1</button>
+          <div class="menu-hint"><kbd>A</kbd><kbd>D</kbd> mobil P1 · <kbd>←</kbd><kbd>→</kbd> mobil P2 · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
+        </div>
+      </section>
+
       <section class="menu-screen" data-screen="controls">
         <div class="menu-head">
           <div>
@@ -346,7 +373,7 @@ export class MenuFlow {
 
   private bindEvents() {
     this.root.addEventListener('click', (e) => {
-      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff]');
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff], [data-vs-p1], [data-vs-p2]');
       if (!target) return;
       if (target.dataset.car) {
         const idx = CAR_CONFIGS.findIndex((c) => c.id === target.dataset.car);
@@ -365,10 +392,20 @@ export class MenuFlow {
         this.cb.onDifficulty(target.dataset.diff as Difficulty);
         return;
       }
+      if (target.dataset.vsP1) {
+        this.cycleVersusCar(1, Number(target.dataset.vsP1));
+        return;
+      }
+      if (target.dataset.vsP2) {
+        this.cycleVersusCar(2, Number(target.dataset.vsP2));
+        return;
+      }
       const action = target.dataset.action;
       if (!action) return;
       this.cb.onUiClick();
       if (action === 'start') this.cb.onStart();
+      else if (action === 'start-versus') this.cb.onStartVersus(this.versusP1, this.versusP2);
+      else if (action === 'versus') this.show('versus');
       else if (action === 'race' || action === 'cars') this.show('cars');
       else if (action === 'difficulty') this.show('difficulty');
       else if (action === 'tracks') this.show('tracks');
@@ -431,6 +468,21 @@ export class MenuFlow {
           this.cb.onUiClick();
           this.show('tracks');
         }
+      } else if (visible === 'versus') {
+        if (e.code === 'KeyA' || e.code === 'KeyD') {
+          e.preventDefault();
+          this.cycleVersusCar(1, e.code === 'KeyD' ? 1 : -1);
+        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+          e.preventDefault();
+          this.cycleVersusCar(2, e.code === 'ArrowRight' ? 1 : -1);
+        } else if (e.code === 'Enter') {
+          e.preventDefault();
+          this.cb.onUiClick();
+          this.cb.onStartVersus(this.versusP1, this.versusP2);
+        } else if (e.code === 'KeyW' || e.code === 'KeyS') {
+          e.preventDefault();
+          this.cycleVersusCar(1, e.code === 'KeyS' ? 1 : -1);
+        }
       } else if (visible === 'tracks') {
         const tier = this.tierTracks();
         const idx = Math.max(0, tier.indexOf(this.state.trackId));
@@ -472,10 +524,39 @@ export class MenuFlow {
   }
 
   private back() {
-    if (this.screenName === 'cars' || this.screenName === 'controls') this.show('home');
+    if (this.screenName === 'cars' || this.screenName === 'controls' || this.screenName === 'versus') this.show('home');
     else if (this.screenName === 'difficulty') this.show('cars');
     else if (this.screenName === 'tracks') this.show('difficulty');
     else this.show('home');
+  }
+
+  private cycleVersusCar(player: 1 | 2, dir: number) {
+    const current = player === 1 ? this.versusP1 : this.versusP2;
+    const idx = Math.max(0, CAR_CONFIGS.findIndex((c) => c.id === current));
+    const next = CAR_CONFIGS[(idx + dir + CAR_CONFIGS.length) % CAR_CONFIGS.length].id;
+    if (player === 1) this.versusP1 = next;
+    else this.versusP2 = next;
+    this.renderVersusPicks();
+  }
+
+  private renderVersusPicks() {
+    const render = (name: 'p1' | 'p2', id: string) => {
+      const car = CAR_CONFIGS.find((c) => c.id === id) ?? CAR_CONFIGS[0];
+      const set = (sel: string, text: string) => {
+        const el = this.root.querySelector(sel);
+        if (el) el.textContent = text;
+      };
+      set(`#vs-pick-${name}-name`, car.name);
+      set(`#vs-pick-${name}-class`, `${car.modelName} · Class ${car.class}`);
+      const stats = this.root.querySelector(`#vs-pick-${name}-stats`);
+      if (stats) {
+        stats.innerHTML = STAT_ROWS.map(
+          (row) => `<div class="cs-stat"><span class="cs-label">${row.label}</span><span class="cs-bar"><i style="width:${car.stats[row.key]}%"></i></span><span class="cs-val">${car.stats[row.key]}</span></div>`,
+        ).join('');
+      }
+    };
+    render('p1', this.versusP1);
+    render('p2', this.versusP2);
   }
 
   private setPreviewStatus(status: PreviewStatus) {
@@ -615,12 +696,10 @@ export class MenuFlow {
       const el = this.root.querySelector(sel);
       if (el) el.textContent = text;
     };
-    set('#home-car-name', car.name);
-    set('#home-car-class', `${car.modelName} · Class ${car.class}`);
-    set('#home-track-name', info.name);
-    set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${glbMapTheme(this.state.trackId).label}`);
-    set('#home-mode', this.state.mode === 'race' ? 'Balapan' : 'Time Trial');
-    set('#home-diff', TIER_LABEL[this.state.difficulty]);
+    set('#home-car-name', car.name.toUpperCase());
+    set('#home-car-class', `CLASS ${car.class}`);
+    set('#home-track-name', info.name.toUpperCase());
+    set('#home-mode', this.state.mode === 'race' ? 'SOLO RACE' : 'TIME TRIAL');
     set('#diff-car-name', `${car.name} · Class ${car.class}`);
     set('#diff-track-name', `${info.name} · ${TIER_LABEL[tierOfTrack(this.state.trackId)]}`);
     set('#setup-car-name', car.name);
@@ -651,7 +730,6 @@ export class MenuFlow {
       thumb.style.setProperty('--bg', theme.sky[0]);
       thumb.style.setProperty('--fg', theme.sky[2]);
     }
-    set('#home-rb', this.state.rubberBand ? 'Aktif' : 'Nonaktif');
     set('#setup-car-name', car.name);
     set('#setup-car-class', `${car.modelName} · Class ${car.class}`);
     set('#setup-track-name', info.name);

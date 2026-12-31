@@ -50,10 +50,10 @@ export class CarPreview {
     const key = new THREE.DirectionalLight(0xffffff, 2.6);
     key.position.set(4, 7, 5);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x58d8ff, 2.0);
+    const rim = new THREE.DirectionalLight(0xff5a1f, 1.8);
     rim.position.set(-5, 3, -4);
     this.scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xff4fd0, 1.1);
+    const fill = new THREE.DirectionalLight(0xffffff, 1.0);
     fill.position.set(-3, 1.5, 5);
     this.scene.add(fill);
 
@@ -65,7 +65,7 @@ export class CarPreview {
     this.scene.add(platform);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(2.9, 0.025, 10, 80),
-      new THREE.MeshBasicMaterial({ color: 0x3df2ff }),
+      new THREE.MeshBasicMaterial({ color: 0xff5a1f }),
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.005;
@@ -100,6 +100,9 @@ export class CarPreview {
         for (const l of lights) l.parent?.remove(l);
         visual.group.position.set(0, 0, 0);
         visual.group.rotation.set(0, 0, 0);
+        // Rest the model on the platform instead of sinking its origin into the disc.
+        const bounds = new THREE.Box3().setFromObject(visual.group);
+        visual.group.position.y = -0.01 - bounds.min.y;
         this.currentGroup = visual.group;
         this.pivot.add(visual.group);
         this.onStatus('ready', id);
