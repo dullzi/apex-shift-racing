@@ -142,7 +142,7 @@ function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
 }
 
 async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
-  const gltf = await loader.loadAsync(`cars/cars${config.filePath.startsWith('/') ? '' : '/'}${config.filePath}`);
+  const gltf = await loader.loadAsync(config.filePath);
   const root = gltf.scene;
   // The cockpit camera uses its own overlay, so the modelled interior is dead weight.
   const INTERIOR_RE = /interior|_int_|seat|steering|dashboard|pedal|dash_/i;
