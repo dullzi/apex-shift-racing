@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 // environment for one of four ids: 'downtown' | 'coastal' | 'mountain' | 'desert'.
 // ===========================================================================
 
-export const BLOOM_SETTINGS = { threshold: 0.85, strength: 0.4, radius: 0.5 };
+export const BLOOM_SETTINGS = { threshold: 1.0, strength: 0.24, radius: 0.36 };
 
 export const MAPS = {
   downtown: {
@@ -206,18 +206,18 @@ function makeAsphaltTextures(theme, rng) {
       const y = rng() * S;
       const r = 50 + rng() * 160;
       const g = ctx.createRadialGradient(x, y, 1, x, y, r);
-      g.addColorStop(0, 'rgba(70,70,70,0.75)');
+      g.addColorStop(0, 'rgba(110,110,110,0.75)');
       g.addColorStop(1, 'rgba(70,70,70,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    // puddles: very low roughness (0.08–0.15)
+    // puddles: soft wet gloss (roughness kept above ~0.25 to avoid a mirror)
     for (let i = 0; i < 26; i++) {
       const x = rng() * S;
       const y = rng() * S;
       const r = 30 + rng() * 120;
       const g = ctx.createRadialGradient(x, y, 1, x, y, r);
-      const val = 20 + Math.floor(rng() * 18);
+      const val = 74 + Math.floor(rng() * 22);
       g.addColorStop(0, `rgba(${val},${val},${val},0.98)`);
       g.addColorStop(0.7, `rgba(${val + 18},${val + 18},${val + 18},0.9)`);
       g.addColorStop(1, 'rgba(120,120,120,0)');
@@ -733,7 +733,7 @@ export function buildMap(scene, mapId = 'downtown', options = {}) {
     roughness: 1,
     metalness: 0.06,
     color: 0xd4d8e0,
-    envMapIntensity: 1.6,
+    envMapIntensity: 1.0,
   }));
   const road = new THREE.Mesh(track_(buildRibbon(path, -halfW, halfW, 0.02, TILE_M)), roadMat);
   road.receiveShadow = true;
@@ -1326,11 +1326,11 @@ export function createHeroCar({ color = 0x8c1822 } = {}) {
   }
 
   // Tail-light bar + red spill light + road decal
-  const tailMat = own(new THREE.MeshStandardMaterial({ color: 0x220307, emissive: 0xff1626, emissiveIntensity: 3.6, roughness: 0.3 }));
+  const tailMat = own(new THREE.MeshStandardMaterial({ color: 0x220307, emissive: 0xff1626, emissiveIntensity: 2.1, roughness: 0.3 }));
   const tail = new THREE.Mesh(own(new THREE.BoxGeometry(1.7, 0.1, 0.08)), tailMat);
   tail.position.set(0, 0.64, -2.17);
   group.add(tail);
-  const tailLight = new THREE.PointLight(0xff1e2e, 6, 9, 2);
+  const tailLight = new THREE.PointLight(0xff1e2e, 3, 9, 2);
   tailLight.position.set(0, 0.62, -2.7);
   group.add(tailLight);
   const glow = (tex, color, w, h, op) => {
@@ -1353,10 +1353,10 @@ export function createHeroCar({ color = 0x8c1822 } = {}) {
   beamGeo.rotateX(Math.PI / 2);
   beamGeo.translate(0, 0, 6.5);
   for (const sx of [-0.66, 0.66]) {
-    const lamp = new THREE.Mesh(own(new THREE.BoxGeometry(0.42, 0.12, 0.08)), own(new THREE.MeshStandardMaterial({ color: 0x10161c, emissive: 0xcfe6ff, emissiveIntensity: 3.2, roughness: 0.2 })));
+    const lamp = new THREE.Mesh(own(new THREE.BoxGeometry(0.42, 0.12, 0.08)), own(new THREE.MeshStandardMaterial({ color: 0x10161c, emissive: 0xcfe6ff, emissiveIntensity: 1.8, roughness: 0.2 })));
     lamp.position.set(sx, 0.68, 2.1);
     group.add(lamp);
-    const spot = new THREE.SpotLight(0xd6e6ff, 160, 55, 0.46, 0.65, 1.5);
+    const spot = new THREE.SpotLight(0xd6e6ff, 100, 55, 0.46, 0.7, 1.5);
     spot.position.set(sx, 0.68, 2.0);
     spot.target.position.set(sx * 1.4, -1.3, 26);
     group.add(spot, spot.target);
@@ -1367,7 +1367,7 @@ export function createHeroCar({ color = 0x8c1822 } = {}) {
   }
 
   // Underglow: thin blue light + floor glow
-  const underLight = new THREE.PointLight(0x2f7dff, 9, 6, 1.8);
+  const underLight = new THREE.PointLight(0x2f7dff, 4, 6, 1.8);
   underLight.position.set(0, 0.22, 0);
   group.add(underLight);
   const blueGlowTex = own(makeGlowTexture('rgba(70,140,255,0.9)', 'rgba(40,90,255,0)'));
@@ -1378,7 +1378,7 @@ export function createHeroCar({ color = 0x8c1822 } = {}) {
   return {
     group,
     update({ braking = false, speed = 0, dt = 0 } = {}) {
-      tailMat.emissiveIntensity = braking ? 5.5 : 3.2;
+      tailMat.emissiveIntensity = braking ? 3.8 : 1.9;
       tailLight.intensity = braking ? 13 : 6;
       tailGlow.material.opacity = braking ? 0.42 : 0.26;
       for (const w of wheels) w.rotation.x += speed * dt / 0.37;

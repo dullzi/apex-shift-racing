@@ -78,7 +78,7 @@ function convertMaterial(
       side: material.side,
       metalness: 0.5,
       roughness: 0.35,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.0,
     });
     material.dispose();
     return std;
@@ -91,7 +91,7 @@ function convertMaterial(
     phys.depthWrite = false;
   }
   const pbr = material as THREE.MeshStandardMaterial;
-  if ('envMapIntensity' in material) pbr.envMapIntensity = 1.5;
+  if ('envMapIntensity' in material) pbr.envMapIntensity = 1.0;
   return material;
 }
 
@@ -116,13 +116,13 @@ function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
 
   const halfLen = config.targetLength / 2;
 
-  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  const headlight = new THREE.SpotLight(0xcfe6ff, 120, 70, 0.42, 0.7, 1.5);
   headlight.position.set(0, 0.02, halfLen - 0.3);
   headlight.target.position.set(0, -1.1, 22);
   group.add(headlight);
   group.add(headlight.target);
 
-  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
+  const underglow = new THREE.PointLight(0x4a8cff, 2.0, 6, 2);
   underglow.position.set(0, -0.3, 0);
   group.add(underglow);
 
@@ -245,11 +245,11 @@ export async function measureCar(id: string): Promise<{
 /** Empty visual used while the first GLB is still streaming in. */
 export function createPendingCarVisual(): CarVisual {
   const group = new THREE.Group();
-  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  const headlight = new THREE.SpotLight(0xcfe6ff, 120, 70, 0.42, 0.7, 1.5);
   headlight.position.set(0, 0.02, 2);
   headlight.target.position.set(0, -1.1, 22);
   group.add(headlight, headlight.target);
-  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
+  const underglow = new THREE.PointLight(0x4a8cff, 2.0, 6, 2);
   underglow.position.set(0, -0.3, 0);
   group.add(underglow);
   return {

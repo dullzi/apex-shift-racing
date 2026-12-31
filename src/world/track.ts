@@ -773,7 +773,7 @@ function makeAsphaltMaps(renderer: THREE.WebGLRenderer): { map: THREE.CanvasText
     const y = Math.random() * H;
     const r = 30 + Math.random() * 110;
     const grad = rctx.createRadialGradient(x, y, 3, x, y, r);
-    grad.addColorStop(0, 'rgba(44, 44, 44, 0.85)');
+    grad.addColorStop(0, 'rgba(92, 92, 92, 0.85)');
     grad.addColorStop(1, 'rgba(194, 194, 194, 0)');
     rctx.fillStyle = grad;
     rctx.beginPath();
@@ -903,19 +903,19 @@ export function createTrackVisuals(
       roughnessMap: roadMaps.roughnessMap,
       normalMap: roadNormal,
       normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.78,
-      metalness: 0.2,
-      envMapIntensity: 0.55,
+      roughness: 0.82,
+      metalness: 0.15,
+      envMapIntensity: 0.5,
     }),
     wet: new THREE.MeshStandardMaterial({
       map: roadMaps.map,
       roughnessMap: roadMaps.roughnessMap,
       normalMap: roadNormal,
       normalScale: new THREE.Vector2(0.32, 0.32),
-      color: 0x9fb4d2,
-      roughness: 0.36,
-      metalness: 0.32,
-      envMapIntensity: 1.25,
+      color: 0x8fa6c4,
+      roughness: 0.55,
+      metalness: 0.22,
+      envMapIntensity: 0.85,
     }),
     concrete: new THREE.MeshStandardMaterial({
       map: concreteTex,

@@ -25,14 +25,14 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
   for (const w of model.wheels) group.add(w);
 
   // Headlight beam (spotlights the road ahead)
-  const headlight = new THREE.SpotLight(0xcfe6ff, 220, 70, 0.42, 0.65, 1.5);
+  const headlight = new THREE.SpotLight(0xcfe6ff, 120, 70, 0.42, 0.7, 1.5);
   headlight.position.set(0, 0.02, 1.95);
   headlight.target.position.set(0, -1.1, 22);
   group.add(headlight);
   group.add(headlight.target);
 
   // Neon underglow (light only)
-  const underglow = new THREE.PointLight(0x4a8cff, 3.5, 6, 2);
+  const underglow = new THREE.PointLight(0x4a8cff, 2.0, 6, 2);
   underglow.position.set(0, -0.3, 0);
   group.add(underglow);
 
@@ -103,8 +103,8 @@ export function updateCarVisual(
     w.quaternion.copy(_qSteer).multiply(_qSpin);
   }
 
-  visual.brakeLightMat.emissiveIntensity = braking ? 6.5 : 1.4;
-  visual.headLightMat.emissiveIntensity = 3.6 + (vehicle.telemetry.nitroActive ? 2.2 : 0);
+  visual.brakeLightMat.emissiveIntensity = braking ? 4.2 : 1.1;
+  visual.headLightMat.emissiveIntensity = 1.9 + (vehicle.telemetry.nitroActive ? 0.8 : 0);
 }
 
 export function disposeCarMesh(visual: CarVisual) {
