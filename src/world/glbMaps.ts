@@ -8,22 +8,22 @@ import {
   type TrackSample,
 } from './track';
 
-import alpineCfg from '../../assets/cars/maps/json_py/alpine_track_config.json';
-import arcticCfg from '../../assets/cars/maps/json_py/arctic_outpost_config.json';
-import coastalCfg from '../../assets/cars/maps/json_py/coastal_track_config.json';
-import desertCfg from '../../assets/cars/maps/json_py/desert_canyon_run.json';
-import dragonCitadelCfg from '../../assets/cars/maps/json_py/dragon_citadel_config.json';
-import dragonHoardCfg from '../../assets/cars/maps/json_py/dragon_hoard_config.json';
-import harborCfg from '../../assets/cars/maps/json_py/harbor_track_config.json';
-import isekaiCfg from '../../assets/cars/maps/json_py/isekai_battlefield_config.json';
-import kyotoCfg from '../../assets/cars/maps/json_py/kyoto_track_config.json';
-import gunungCfg from '../../assets/cars/maps/json_py/map-gunung-jalur.json';
-import pantaiCfg from '../../assets/cars/maps/json_py/map-pantai-lengkap.json';
-import quarryCfg from '../../assets/cars/maps/json_py/quarry_labyrinth_config.json';
-import rainforestCfg from '../../assets/cars/maps/json_py/rainforest_track_config.json';
-import skyreachCfg from '../../assets/cars/maps/json_py/skyreach_track_config.json';
-import sunkenDamCfg from '../../assets/cars/maps/json_py/sunken_dam_config.json';
-import timesSquareCfg from '../../assets/cars/maps/json_py/times-square.json';
+import alpineCfg from '../config/mapConfigs/alpine_track_config.json';
+import arcticCfg from '../config/mapConfigs/arctic_outpost_config.json';
+import coastalCfg from '../config/mapConfigs/coastal_track_config.json';
+import desertCfg from '../config/mapConfigs/desert_canyon_run.json';
+import dragonCitadelCfg from '../config/mapConfigs/dragon_citadel_config.json';
+import dragonHoardCfg from '../config/mapConfigs/dragon_hoard_config.json';
+import harborCfg from '../config/mapConfigs/harbor_track_config.json';
+import isekaiCfg from '../config/mapConfigs/isekai_battlefield_config.json';
+import kyotoCfg from '../config/mapConfigs/kyoto_track_config.json';
+import gunungCfg from '../config/mapConfigs/map-gunung-jalur.json';
+import pantaiCfg from '../config/mapConfigs/map-pantai-lengkap.json';
+import quarryCfg from '../config/mapConfigs/quarry_labyrinth_config.json';
+import rainforestCfg from '../config/mapConfigs/rainforest_track_config.json';
+import skyreachCfg from '../config/mapConfigs/skyreach_track_config.json';
+import sunkenDamCfg from '../config/mapConfigs/sunken_dam_config.json';
+import timesSquareCfg from '../config/mapConfigs/times-square.json';
 
 export interface MapAtmosphere extends MapTheme {
   timeOfDay: TimeOfDay;
