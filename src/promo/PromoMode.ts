@@ -132,7 +132,7 @@ export class PromoMode {
     this.scene.background = new THREE.Color(0x0a0a0c);
     this.scene.fog = new THREE.FogExp2(0x0a0a0c, 0.004);
 
-    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.05, 1400);
+    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 2500);
     this.camera.position.set(0, 2, -10);
     this.scene.add(this.camera);
 

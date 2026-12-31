@@ -36,6 +36,9 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
   const model = buildCarModel(type, paintColor);
   group.add(model.body);
   for (const w of model.wheels) group.add(w);
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.frustumCulled = false;
+  });
 
   // Headlight beam (spotlights the road ahead)
   const headlight = new THREE.SpotLight(0xcfe6ff, 120, 70, 0.42, 0.7, 1.5);
