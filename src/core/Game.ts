@@ -50,6 +50,7 @@ import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standin
 import { GarageUI } from '../ui/garage';
 import { MenuFlow, saveBestLap, type LobbyState, type MenuScreen } from '../ui/menuFlow';
 import { vehicleConfigForCar } from '../game/carPerformance';
+import { PromoMode } from '../promo/PromoMode';
 
 const FIXED_DT = 1 / 60;
 const MAX_STEPS_PER_FRAME = 5;
@@ -164,6 +165,8 @@ export class Game {
   readonly input = new Input();
   readonly hud: Hud;
   readonly audio: AudioEngine;
+  readonly promo: PromoMode;
+  private promoReturn: { screen: MenuScreen | 'race'; paused: boolean } | null = null;
 
   private player!: Racer;
   private order: number[] = [0];
@@ -292,8 +295,13 @@ export class Game {
       onMode: (m) => this.setMode(m),
       onDifficulty: (d) => this.setDifficulty(d),
       onRubberBand: (on) => this.setRubberBand(on),
+      onPromo: () => {
+        void this.enterPromo();
+      },
       onUiClick: () => this.audio.uiClick(),
     });
+    this.promo = new PromoMode(this.renderer);
+    this.promo.onFinished = () => this.exitPromo();
     document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
     document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
     document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
@@ -614,6 +622,18 @@ export class Game {
   }
 
   private handleHotkeys() {
+    if (this.promo.busy) {
+      if (this.input.wasPressed('KeyP') || this.input.wasPressed('Escape')) {
+        this.exitPromo();
+      } else if (this.input.wasPressed('KeyR')) {
+        this.promo.toggleRecording();
+      }
+      return;
+    }
+    if (this.input.wasPressed('KeyP')) {
+      void this.enterPromo();
+      return;
+    }
     if (this.screen !== 'race') {
       if (this.input.wasPressed('KeyM')) {
         this.audio.toggleMute();
@@ -639,9 +659,45 @@ export class Game {
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
-    if (this.input.wasPressed('KeyP')) {
+    if (this.input.wasPressed('KeyN')) {
       const next = GLB_MAP_ORDER[(GLB_MAP_ORDER.indexOf(this.mapId) + 1) % GLB_MAP_ORDER.length];
       this.setMap(next);
+    }
+  }
+
+  /** Enter the cinematic promo trailer: hides the game HUD and runs 5 scripted shots. */
+  async enterPromo() {
+    if (this.promoReturn || this.promo.busy) return;
+    this.promoReturn = { screen: this.screen, paused: this.paused };
+    if (this.screen === 'race') {
+      this.paused = true;
+      this.hud.setPaused(false);
+      this.audio.setPaused(true);
+    }
+    this.menu?.setHidden(true);
+    document.getElementById('versus-hud')?.classList.add('hidden');
+    document.getElementById('hud')?.classList.add('menu-open');
+    this.audio.uiClick();
+    await this.promo.start();
+  }
+
+  /** Leave promo mode and restore whichever menu/race state was active before. */
+  private exitPromo() {
+    if (!this.promoReturn) return;
+    const ret = this.promoReturn;
+    this.promoReturn = null;
+    this.promo.stop();
+    if (ret.screen === 'race' && this.screen === 'race') {
+      this.paused = false;
+      this.hud.setPaused(false);
+      document.getElementById('hud')?.classList.remove('menu-open');
+      if (this.versus) document.getElementById('versus-hud')?.classList.remove('hidden');
+      this.audio.setPaused(false);
+      this.lastTime = performance.now();
+      this.accumulator = 0;
+      this.cameraRig.snap();
+    } else {
+      this.enterMenu(ret.screen === 'race' ? 'home' : ret.screen);
     }
   }
 
@@ -1144,6 +1200,12 @@ ${parts[2]}   ${parts[3]}`;
     this.lastTime = nowMs;
 
     this.handleHotkeys();
+
+    if (this.promo.busy) {
+      this.promo.update(nowMs);
+      this.input.endFrame();
+      return;
+    }
 
     if (this.screen !== 'race') {
       this.frameMenu(dt);

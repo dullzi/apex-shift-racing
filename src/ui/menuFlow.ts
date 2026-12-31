@@ -20,6 +20,7 @@ export interface LobbyState {
 export interface MenuCallbacks {
   onStart: () => void;
   onStartVersus: (car1: string, car2: string) => void;
+  onPromo: () => void;
   onCar: (id: string) => void;
   onTrack: (id: string) => void;
   onMode: (mode: RaceMode) => void;
@@ -192,6 +193,7 @@ export class MenuFlow {
             <button type="button" class="menu-item" data-action="versus">1 VS 1 VERSUS</button>
             <button type="button" class="menu-item" data-action="cars">GARAGE</button>
             <button type="button" class="menu-item" data-action="tracks">TRACKS</button>
+            <button type="button" class="menu-item promo" data-action="promo">PROMO TRAILER</button>
             <button type="button" class="menu-item" data-action="controls">CONTROLS</button>
           </nav>
           <div class="menu-hint"><kbd>↑</kbd><kbd>↓</kbd> pilih · <kbd>Enter</kbd> buka · <kbd>Esc</kbd> kembali</div>
@@ -335,7 +337,8 @@ export class MenuFlow {
             <div class="ctrl-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Ganti peta (4 tema)</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Mode Promo · trailer sinematik (tekan lagi untuk keluar)</span></div>
+            <div class="ctrl-row"><span class="keys"><kbd>N</kbd></span><span>Ganti peta</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
             <div class="ctrl-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
           </div>
@@ -404,6 +407,7 @@ export class MenuFlow {
       if (!action) return;
       this.cb.onUiClick();
       if (action === 'start') this.cb.onStart();
+      else if (action === 'promo') this.cb.onPromo();
       else if (action === 'start-versus') this.cb.onStartVersus(this.versusP1, this.versusP2);
       else if (action === 'versus') this.show('versus');
       else if (action === 'race' || action === 'cars') this.show('cars');

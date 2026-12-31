@@ -1,5 +1,6 @@
 import './style.css';
 import './menu.css';
+import './promo/promo.css';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Game } from './core/Game';
 
