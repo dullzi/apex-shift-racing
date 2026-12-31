@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SurfaceRegistry, type SurfaceKind } from './surfaces';
 import { createSurfaceTextures } from '../graphics/textures';
+import { MAP_THEMES, type MapId, type MapTheme } from './mapThemes';
 
 export const TRACK_HALF_WIDTH = 6.5;
 export const CHECKPOINT_COUNT = 12;
@@ -20,14 +21,21 @@ export const GRASS_RANGES: ReadonlyArray<{ from: number; to: number }> = [
   { from: 1950, to: 2100 },
 ];
 
-const SHORTCUT_POINTS: ReadonlyArray<readonly [number, number]> = [
+const DOWNTOWN_SHORTCUT: ReadonlyArray<readonly [number, number]> = [
   [322, -146], [318, -158], [295, -161], [262, -149], [233, -131], [212, -110], [202, -89], [199, -72],
+];
+const COASTAL_SHORTCUT: ReadonlyArray<readonly [number, number]> = [];
+const MOUNTAIN_SHORTCUT: ReadonlyArray<readonly [number, number]> = [
+  [20, 158], [-45, 195], [-110, 205], [-172, 186],
+];
+const DESERT_SHORTCUT: ReadonlyArray<readonly [number, number]> = [
+  [-316, 92], [-262, 140], [-198, 196], [-152, 238],
 ];
 const SHORTCUT_HALF_WIDTH = 3.5;
 const SHORTCUT_Y = 0.03;
 
 // Closed circuit, clockwise, start/finish line at s = 0 on the west straight.
-const CONTROL_POINTS: ReadonlyArray<readonly [number, number]> = [
+const DOWNTOWN_POINTS: ReadonlyArray<readonly [number, number]> = [
   [-262, -250], [-262, -120], [-262, 0], [-262, 120],
   [-250, 195], [-210, 255], [-145, 292], [-65, 302],
   [0, 298], [45, 280], [95, 276], [140, 290], [200, 304], [250, 300],
@@ -41,6 +49,72 @@ const CONTROL_POINTS: ReadonlyArray<readonly [number, number]> = [
   [-112, -268], [-150, -312], [-205, -332],
   [-248, -320], [-262, -278],
 ];
+
+// Neon Harbor: wide, flowing waterfront sweepers around a big open harbour basin.
+const COASTAL_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [270, 0], [241, 59], [189, 100], [141, 129], [102, 162], [59, 203], [0, 236], [-69, 236],
+  [-123, 196], [-146, 135], [-147, 78], [-152, 37], [-180, 0], [-221, -54], [-243, -129],
+  [-217, -200], [-147, -235], [-64, -221], [0, -178], [41, -139], [78, -124], [132, -122],
+  [201, -107], [256, -63],
+];
+
+// Midnight Mountain: tight switchback climbs and hairpins forming a jagged ridge loop.
+const MOUNTAIN_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [246, 0], [271, 72], [217, 125], [122, 127], [59, 117], [25, 157], [-36, 225],
+  [-123, 242], [-176, 183], [-182, 105], [-196, 52], [-246, 0], [-271, -72],
+  [-217, -125], [-122, -127], [-59, -117], [-25, -157], [36, -225], [123, -242],
+  [176, -183], [182, -105], [196, -52],
+];
+
+// Crimson Desert: long high-speed perimeter with a kinked chicane on the north straight.
+const DESERT_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [-320, -200], [-320, -60], [-320, 80], [-300, 185], [-235, 240], [-150, 240], [-80, 215],
+  [-10, 230], [45, 265], [120, 268], [200, 245], [285, 215], [335, 150], [350, 60],
+  [350, -50], [345, -150], [300, -215], [220, -240], [120, -235], [20, -220], [-70, -235],
+  [-150, -265], [-235, -285], [-295, -270],
+];
+
+interface TrackLayout {
+  points: ReadonlyArray<readonly [number, number]>;
+  shortcut: ReadonlyArray<readonly [number, number]>;
+  metrics?: {
+    jump: { from: number; to: number; height: number };
+    tunnel: { from: number; to: number };
+    wet: { from: number; to: number };
+    grassRanges: ReadonlyArray<{ from: number; to: number }>;
+  };
+}
+
+const TRACK_LAYOUTS: Record<MapId, TrackLayout> = {
+  downtown: {
+    points: DOWNTOWN_POINTS,
+    shortcut: DOWNTOWN_SHORTCUT,
+    metrics: {
+      jump: { from: 246, to: 302, height: 0.75 },
+      tunnel: { from: 1262, to: 1470 },
+      wet: { from: 340, to: 442 },
+      grassRanges: [
+        { from: 560, to: 730 },
+        { from: 1950, to: 2100 },
+      ],
+    },
+  },
+  coastal: { points: COASTAL_POINTS, shortcut: COASTAL_SHORTCUT },
+  mountain: {
+    points: MOUNTAIN_POINTS,
+    shortcut: MOUNTAIN_SHORTCUT,
+    metrics: {
+      jump: { from: 150, to: 200, height: 0.75 },
+      tunnel: { from: 400, to: 560 },
+      wet: { from: 250, to: 330 },
+      grassRanges: [
+        { from: 600, to: 720 },
+        { from: 1560, to: 1680 },
+      ],
+    },
+  },
+  desert: { points: DESERT_POINTS, shortcut: DESERT_SHORTCUT },
+};
 
 export interface TrackSample {
   index: number;
@@ -89,7 +163,7 @@ export interface TrackData {
     curve: THREE.CatmullRomCurve3;
     points: THREE.Vector3[];
     halfWidth: number;
-  };
+  } | null;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
@@ -100,9 +174,10 @@ function jumpElevation(jump: { from: number; to: number; height: number }, s: nu
   return jump.height * k * k;
 }
 
-export function buildTrackData(): TrackData {
+export function buildTrackData(mapId: MapId = 'downtown'): TrackData {
+  const layout = TRACK_LAYOUTS[mapId] ?? TRACK_LAYOUTS.downtown;
   const curve = new THREE.CatmullRomCurve3(
-    CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    layout.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
     'centripetal',
     0.5,
@@ -110,8 +185,23 @@ export function buildTrackData(): TrackData {
   const length = curve.getLength();
   const ds = length / SAMPLE_COUNT;
   // Gentle crest: only launches the car when it is really fast, and never more than a small hop.
-  const jump = { from: 246, to: 302, height: 0.75 };
-  const tunnel = { from: 1262, to: 1470 };
+  const jump = layout.metrics?.jump ?? {
+    from: Math.round(length * 0.08),
+    to: Math.round(length * 0.105),
+    height: 0.75,
+  };
+  const tunnel = layout.metrics?.tunnel ?? {
+    from: Math.round(length * 0.5),
+    to: Math.round(length * 0.58),
+  };
+  const wet = layout.metrics?.wet ?? {
+    from: Math.round(length * 0.135),
+    to: Math.round(length * 0.175),
+  };
+  const grassRanges = layout.metrics?.grassRanges ?? [
+    { from: Math.round(length * 0.22), to: Math.round(length * 0.29) },
+    { from: Math.round(length * 0.78), to: Math.round(length * 0.84) },
+  ];
 
   const positions: THREE.Vector3[] = [];
   const tangents: THREE.Vector3[] = [];
@@ -151,12 +241,30 @@ export function buildTrackData(): TrackData {
     maxZ = Math.max(maxZ, pos.z);
   }
 
-  const shortcutCurve = new THREE.CatmullRomCurve3(
-    SHORTCUT_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
-    false,
-    'centripetal',
-    0.5,
-  );
+  const hasShortcut = layout.shortcut.length >= 2;
+  const shortcutCurve = hasShortcut
+    ? new THREE.CatmullRomCurve3(
+        layout.shortcut.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+        false,
+        'centripetal',
+        0.5,
+      )
+    : null;
+  const nearestS = (point: THREE.Vector3) => {
+    let best = 0;
+    let bestD = Infinity;
+    for (const sm of samples) {
+      const d = (sm.pos.x - point.x) ** 2 + (sm.pos.z - point.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = sm.s;
+      }
+    }
+    return best;
+  };
+  const scPoints = shortcutCurve ? shortcutCurve.getSpacedPoints(64) : [];
+  const entryS = hasShortcut ? (mapId === 'downtown' ? 1483 : nearestS(scPoints[0])) : 0;
+  const exitS = hasShortcut ? (mapId === 'downtown' ? 1740 : nearestS(scPoints[scPoints.length - 1])) : 0;
 
   const data: TrackData = {
     samples,
@@ -168,23 +276,26 @@ export function buildTrackData(): TrackData {
     checkpoints: [],
     tunnel,
     jump,
-    wet: WET_RANGE,
-    grassRanges: GRASS_RANGES,
+    wet,
+    grassRanges,
     roadRanges: [],
-    shortcut: {
-      entryS: 1483,
-      exitS: 1740,
-      length: shortcutCurve.getLength(),
-      curve: shortcutCurve,
-      points: shortcutCurve.getSpacedPoints(64),
-      halfWidth: SHORTCUT_HALF_WIDTH,
-    },
+    shortcut:
+      shortcutCurve && hasShortcut
+        ? {
+            entryS,
+            exitS,
+            length: shortcutCurve.getLength(),
+            curve: shortcutCurve,
+            points: scPoints,
+            halfWidth: SHORTCUT_HALF_WIDTH,
+          }
+        : null,
     bounds: { minX, maxX, minZ, maxZ },
   };
 
   const n = samples.length;
-  const iWetFrom = Math.floor(WET_RANGE.from / ds);
-  const iWetTo = Math.floor(WET_RANGE.to / ds);
+  const iWetFrom = Math.floor(wet.from / ds);
+  const iWetTo = Math.floor(wet.to / ds);
   const iTunFrom = Math.floor(tunnel.from / ds);
   const iTunTo = Math.floor(tunnel.to / ds);
   data.roadRanges = [
@@ -206,9 +317,19 @@ export function buildTrackData(): TrackData {
     });
   }
 
+  const shortcutSpan = hasShortcut && exitS > entryS ? exitS - entryS : 0;
+  const virtualLength = length - shortcutSpan;
   for (let i = 0; i < CHECKPOINT_COUNT; i++) {
-    // Checkpoint 8 is pushed past the hairpin exit so the gravel shortcut (1483 -> 1740) still crosses it.
-    const s = i === 8 ? 1780 : Math.round((i * length) / CHECKPOINT_COUNT);
+    let s: number;
+    if (mapId === 'downtown') {
+      // Downtown keeps its hand-tuned checkpoint layout (cp8 sits past the shortcut exit).
+      const defaultS = Math.round((i * length) / CHECKPOINT_COUNT);
+      s = i === 8 ? Math.max(defaultS, Math.round(exitS + 40)) : defaultS;
+    } else {
+      // Other maps: collapse the shortcut span so no checkpoint falls inside it.
+      const virtualS = (i * virtualLength) / CHECKPOINT_COUNT;
+      s = Math.round(virtualS < entryS ? virtualS : virtualS + shortcutSpan);
+    }
     const sample = sampleAtDistance(data, s);
     data.checkpoints.push({
       index: i,
@@ -293,7 +414,7 @@ const SHORTCUT_GAP_MARGIN = 0.9;
 
 /** True where the main barrier line is opened for the gravel shortcut junction. */
 export function isBarrierGap(track: TrackData, x: number, z: number): boolean {
-  return distanceToShortcut(track, x, z) <= track.shortcut.halfWidth + SHORTCUT_GAP_MARGIN;
+  return track.shortcut !== null && distanceToShortcut(track, x, z) <= track.shortcut.halfWidth + SHORTCUT_GAP_MARGIN;
 }
 
 const GRASS_RAMP = 24;
@@ -320,6 +441,7 @@ export function barrierOffsetAt(track: TrackData, s: number): number {
 
 /** Distance from a world point to the gravel shortcut centreline (meters). */
 export function distanceToShortcut(track: TrackData, x: number, z: number): number {
+  if (!track.shortcut) return Infinity;
   const pts = track.shortcut.points;
   let best = Infinity;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -408,6 +530,7 @@ function buildRibbon(
 }
 
 function buildShortcutRibbon(track: TrackData, samplesCount = 90): THREE.BufferGeometry {
+  if (!track.shortcut) return new THREE.BufferGeometry();
   const curve = track.shortcut.curve;
   const hw = track.shortcut.halfWidth;
   const positions = new Float32Array((samplesCount + 1) * 2 * 3);
@@ -472,7 +595,7 @@ export function addTrackColliders(world: RAPIER.World, track: TrackData, surface
   surfaces.set(groundCollider.handle, 'grass');
 
   // --- Gravel shortcut ----------------------------------------------------
-  {
+  if (track.shortcut) {
     const geo = buildShortcutRibbon(track);
     const pos = geo.getAttribute('position').array as Float32Array;
     const idx = geo.getIndex()!.array as ArrayLike<number>;
@@ -515,7 +638,7 @@ export function addTrackColliders(world: RAPIER.World, track: TrackData, surface
 
   // --- Shortcut side barriers: run the whole gravel strip and trim the
   //     parts that lie inside the road, so both worlds' walls meet up. ----
-  {
+  if (track.shortcut) {
     const hw = track.shortcut.halfWidth;
     const roadEdge = track.halfWidth + BARRIER_OFFSET;
     const curve = track.shortcut.curve;
@@ -736,18 +859,25 @@ function makeSignTexture(text: string, bg: string, fg: string): THREE.CanvasText
   return tex;
 }
 
-export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRenderer): THREE.Group {
+export function createTrackVisuals(
+  track: TrackData,
+  renderer: THREE.WebGLRenderer,
+  mapId: MapId = 'downtown',
+): THREE.Group {
   const group = new THREE.Group();
   const n = track.samples.length;
   const w = track.halfWidth;
+  const theme: MapTheme = MAP_THEMES[mapId] ?? MAP_THEMES.downtown;
 
-  // --- Ground (grass) -----------------------------------------------------
+  // --- Biome ground --------------------------------------------------------
   const b = track.bounds;
-  const grassTex = makeNoiseTexture(renderer, '#13251b', 9000, [[20, 22], [30, 26], [12, 18]]);
+  const groundBase = '#' + theme.ground.toString(16).padStart(6, '0');
+  const groundShift = mapId === 'desert' ? 0.95 : mapId === 'coastal' ? 0.9 : 1.0;
+  const grassTex = makeNoiseTexture(renderer, groundBase, 9000, [[20, 22], [30, 26], [12, 18]]);
   grassTex.repeat.set(70, 70);
   const groundMesh = new THREE.Mesh(
     new THREE.PlaneGeometry((b.maxX - b.minX) + 440, (b.maxZ - b.minZ) + 440),
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.98, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({ map: grassTex, color: new THREE.Color().setScalar(groundShift), roughness: 0.98, metalness: 0.0 }),
   );
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.set((b.maxX + b.minX) / 2, GROUND_Y, (b.maxZ + b.minZ) / 2);
@@ -810,17 +940,19 @@ export function createTrackVisuals(track: TrackData, renderer: THREE.WebGLRender
   }
 
   // --- Gravel shortcut ------------------------------------------------------
-  const gravelTex = makeNoiseTexture(renderer, '#5e4d3b', 12000, [[90, 70], [130, 70], [50, 40]], 256);
-  const gravelMat = new THREE.MeshStandardMaterial({
-    map: gravelTex,
-    normalMap: tiled(surfaceTex.asphaltNormal, 2, 4),
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    roughness: 0.95,
-    metalness: 0.02,
-  });
-  const shortcutMesh = new THREE.Mesh(buildShortcutRibbon(track), gravelMat);
-  shortcutMesh.receiveShadow = true;
-  group.add(shortcutMesh);
+  if (track.shortcut) {
+    const gravelTex = makeNoiseTexture(renderer, '#5e4d3b', 12000, [[90, 70], [130, 70], [50, 40]], 256);
+    const gravelMat = new THREE.MeshStandardMaterial({
+      map: gravelTex,
+      normalMap: tiled(surfaceTex.asphaltNormal, 2, 4),
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.95,
+      metalness: 0.02,
+    });
+    const shortcutMesh = new THREE.Mesh(buildShortcutRibbon(track), gravelMat);
+    shortcutMesh.receiveShadow = true;
+    group.add(shortcutMesh);
+  }
 
   // --- Barriers (wall ribbon + neon cap), skipping shortcut gaps -----------
   const wallMat = new THREE.MeshStandardMaterial({

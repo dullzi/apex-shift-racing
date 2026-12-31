@@ -31,6 +31,12 @@ export function createCheckpoints(track: TrackData): CheckpointSystem {
         if (dPrev >= 0 || dNext < 0) continue;
         const lateral = (next.x - g.pos.x) * g.right.x + (next.z - g.pos.z) * g.right.z;
         if (Math.abs(lateral) > lateralLimit) continue;
+        // The gate plane is unbounded; make sure the crossing actually happens at this gate,
+        // not where another part of the circuit crosses the same extended line.
+        const u = dPrev / (dPrev - dNext);
+        const px = prev.x + (next.x - prev.x) * u;
+        const pz = prev.z + (next.z - prev.z) * u;
+        if (Math.hypot(px - g.pos.x, pz - g.pos.z) > lateralLimit + 2.5) continue;
         return g.index;
       }
       return -1;

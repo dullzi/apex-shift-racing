@@ -1,5 +1,6 @@
 import { CAR_CONFIGS, type CarConfig } from '../graphics/glbCars';
-import { MAP_ORDER, mapTheme } from '../world/mapThemes';
+import { MAP_ORDER, mapTheme, type MapId, type MapTheme } from '../world/mapThemes';
+import { buildTrackData } from '../world/track';
 
 export type MenuScreen = 'home' | 'cars' | 'tracks' | 'setup' | 'controls' | 'goodbye';
 export type RaceMode = 'race' | 'timetrial';
@@ -32,10 +33,102 @@ const STAT_ROWS: Array<{ key: keyof CarConfig['stats']; label: string }> = [
 
 const TRACK_INFO: Record<string, { name: string; subtitle: string; difficulty: string; laps: number; accent: string; accent2: string }> = {
   downtown: { name: 'Downtown Night', subtitle: 'Jalan kota neon · tikungan padat', difficulty: 'Sedang', laps: 3, accent: '#3df2ff', accent2: '#ff3bd4' },
-  coastal: { name: 'Neon Harbor', subtitle: 'Sirkuit pelabuhan · udara basah', difficulty: 'Mudah', laps: 3, accent: '#38e8ff', accent2: '#2e7bff' },
-  mountain: { name: 'Midnight Mountain', subtitle: 'Lereng pinus · kabut tipis', difficulty: 'Sulit', laps: 4, accent: '#9dff8a', accent2: '#3df2ff' },
-  desert: { name: 'Crimson Desert', subtitle: 'Gurun panas · kecepatan tinggi', difficulty: 'Sulit', laps: 4, accent: '#ffc34a', accent2: '#ff3bd4' },
+  coastal: { name: 'Neon Harbor', subtitle: 'Sirkuit pelabuhan · hairpin dermaga', difficulty: 'Mudah', laps: 3, accent: '#38e8ff', accent2: '#2e7bff' },
+  mountain: { name: 'Midnight Mountain', subtitle: 'Lereng pinus · switchback tajam', difficulty: 'Sulit', laps: 4, accent: '#9dff8a', accent2: '#3df2ff' },
+  desert: { name: 'Crimson Desert', subtitle: 'Gurun panas · tikungan cepat', difficulty: 'Sulit', laps: 4, accent: '#ffc34a', accent2: '#ff3bd4' },
 };
+
+const PREVIEW_W = 300;
+const PREVIEW_H = 150;
+
+interface TrackPreview {
+  path: string;
+  shortcut: string;
+  start: string;
+  lengthM: number;
+}
+
+const previewCache = new Map<string, TrackPreview>();
+
+/** Top-down circuit outline derived from the map's own TrackData. */
+function trackPreview(id: MapId): TrackPreview {
+  const cached = previewCache.get(id);
+  if (cached) return cached;
+  const track = buildTrackData(id);
+  const b = track.bounds;
+  const pad = 20;
+  const scale = Math.min((PREVIEW_W - pad * 2) / (b.maxX - b.minX), (PREVIEW_H - pad * 2) / (b.maxZ - b.minZ));
+  const offX = (PREVIEW_W - (b.maxX - b.minX) * scale) / 2 - b.minX * scale;
+  const offY = (PREVIEW_H - (b.maxZ - b.minZ) * scale) / 2 - b.minZ * scale;
+  const px = (x: number) => (x * scale + offX).toFixed(1);
+  const py = (z: number) => (z * scale + offY).toFixed(1);
+  const step = Math.max(1, Math.floor(track.samples.length / 180));
+  const parts: string[] = [];
+  for (let i = 0; i < track.samples.length; i += step) {
+    const p = track.samples[i].pos;
+    parts.push(`${i === 0 ? 'M' : 'L'}${px(p.x)} ${py(p.z)}`);
+  }
+  parts.push('Z');
+  const sc = track.shortcut?.points ?? [];
+  const shortcut = sc
+    .filter((_, i) => i % 4 === 0 || i === sc.length - 1)
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${px(p.x)} ${py(p.z)}`)
+    .join(' ');
+  const st = track.start;
+  const half = track.halfWidth * 0.9;
+  const start = `M${px(st.pos.x - st.right.x * half)} ${py(st.pos.z - st.right.z * half)} L${px(st.pos.x + st.right.x * half)} ${py(st.pos.z + st.right.z * half)}`;
+  const preview: TrackPreview = { path: parts.join(' '), shortcut, start, lengthM: Math.round(track.length / 10) * 10 };
+  previewCache.set(id, preview);
+  return preview;
+}
+
+/** Small biome backdrop (sky + terrain silhouette) for each map preview. */
+function biomeBackdrop(id: MapId, theme: MapTheme): string {
+  const sky = `<defs><linearGradient id="sky-${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${theme.sky[0]}"/>
+      <stop offset="55%" stop-color="${theme.sky[1]}"/>
+      <stop offset="100%" stop-color="${theme.sky[2]}"/>
+    </linearGradient></defs>
+    <rect width="${PREVIEW_W}" height="${PREVIEW_H}" fill="url(#sky-${id})"/>`;
+  if (id === 'downtown') {
+    const win: string[] = [];
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let x = 8; x < PREVIEW_W - 10; x += 18) {
+      const h = 26 + rnd() * 46;
+      win.push(`<rect x="${x}" y="${PREVIEW_H - h}" width="${13 + rnd() * 5}" height="${h}" fill="#101426"/>`);
+      for (let k = 0; k < 5; k++) {
+        if (rnd() > 0.45) win.push(`<rect x="${x + 3 + (k % 2) * 6}" y="${PREVIEW_H - h + 5 + Math.floor(k / 2) * 9}" width="3" height="4" fill="${rnd() > 0.4 ? '#ffd18a' : '#8fd8ff'}" opacity="0.8"/>`);
+      }
+    }
+    return `${sky}<ellipse cx="150" cy="${PREVIEW_H - 6}" rx="170" ry="22" fill="${theme.sky[3]}" opacity="0.75"/>${win.join('')}`;
+  }
+  if (id === 'coastal') {
+    return `${sky}<ellipse cx="40" cy="26" rx="34" ry="8" fill="#9be6ff" opacity="0.18"/>
+      <path d="M0 ${PREVIEW_H - 42} Q75 ${PREVIEW_H - 56} 150 ${PREVIEW_H - 44} T300 ${PREVIEW_H - 50} V150 H0 Z" fill="#0d2136"/>
+      <path d="M0 ${PREVIEW_H - 26} Q90 ${PREVIEW_H - 38} 180 ${PREVIEW_H - 24} T300 ${PREVIEW_H - 32} V150 H0 Z" fill="#0a1828"/>
+      <g fill="#04121f" opacity="0.65"><path d="M262 ${PREVIEW_H - 30} l4 -34 l3 34 z"/><path d="M269 ${PREVIEW_H - 30} l2 -24 l3 24 z"/></g>`;
+  }
+  if (id === 'mountain') {
+    return `${sky}<path d="M-10 150 L60 72 L112 118 L170 48 L230 112 L280 70 L310 150 Z" fill="#0e1a26"/>
+      <path d="M-10 150 L48 104 L108 134 L170 84 L228 128 L296 96 L310 150 Z" fill="#0a121b"/>
+      <circle cx="238" cy="26" r="13" fill="#cfe1ff" opacity="0.75"/>`;
+  }
+  return `${sky}<circle cx="236" cy="28" r="15" fill="#ffd48a" opacity="0.65"/>
+    <path d="M0 118 Q70 96 140 116 T300 108 V150 H0 Z" fill="#2a1e1c"/>
+    <path d="M0 134 Q90 118 180 134 T300 128 V150 H0 Z" fill="#1c1413"/>`;
+}
+
+function trackPreviewSvg(id: MapId, theme: MapTheme, accent: string, accent2: string): string {
+  const p = trackPreview(id);
+  return `<svg class="tc-map" viewBox="0 0 ${PREVIEW_W} ${PREVIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Preview trek ${theme.label}">
+    ${biomeBackdrop(id, theme)}
+    <path d="${p.path}" fill="none" stroke="${accent2}" stroke-opacity="0.35" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${p.path}" fill="none" stroke="#eaf4ff" stroke-opacity="0.92" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${p.shortcut}" fill="none" stroke="${accent}" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round" opacity="0.9"/>
+    <path d="${p.start}" fill="none" stroke="${accent2}" stroke-width="4" stroke-linecap="round"/>
+  </svg>`;
+}
 
 function formatLap(sec: number | null): string {
   if (sec == null) return '--:--.---';
@@ -404,8 +497,9 @@ export class MenuFlow {
       return `
       <button type="button" class="track-card ${id === this.state.trackId ? 'selected' : ''}" data-track="${id}" style="--ta:${info.accent};--tb:${info.accent2}">
         <div class="tc-thumb" style="--bg:${bg};--fg:${fg}">
-          <span class="tc-thumb-road"></span>
+          ${trackPreviewSvg(id, theme, info.accent, info.accent2)}
           <span class="tc-best">BEST ${formatLap(best[id] ?? null)}</span>
+          <span class="tc-length">${trackPreview(id).lengthM} m</span>
         </div>
         <div class="tc-body">
           <div class="tc-name">${info.name}</div>
