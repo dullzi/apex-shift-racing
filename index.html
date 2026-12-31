@@ -25,6 +25,7 @@
         <div class="meta-badges">
           <span class="chip" id="hud-fps">-- FPS</span>
           <span class="chip sound" id="hud-sound">Suara · On</span>
+          <span class="chip lookback" id="hud-lookback">B · Belakang</span>
           <span class="chip loading hidden" id="hud-car-loading">Memuat model…</span>
         </div>
         <div class="diag hidden" id="hud-diag">
@@ -51,6 +52,22 @@
       <div class="minimap-wrap">
         <canvas id="minimap" width="360" height="360"></canvas>
         <span class="minimap-tag">Peta</span>
+      </div>
+
+      <div class="rear-info hidden" id="rear-info">
+        <div class="rear-head">
+          <span class="rear-kicker" id="rear-kicker">Mobil Belakang</span>
+          <span class="rear-pos" id="rear-pos">P2</span>
+        </div>
+        <div class="rear-main">
+          <span class="rear-dot" id="rear-dot"></span>
+          <b class="rear-name" id="rear-name">—</b>
+          <span class="rear-gap" id="rear-gap">—</span>
+        </div>
+        <div class="rear-sub">
+          <span class="rear-trend" id="rear-trend">—</span>
+          <span class="rear-hint"><kbd>B</kbd> lihat belakang</span>
+        </div>
       </div>
 
       <div id="drift-badge">DRIFT</div>
@@ -96,6 +113,7 @@
               <div class="pc-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
               <div class="pc-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
               <div class="pc-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera</span></div>
+              <div class="pc-row"><span class="keys"><kbd>B</kbd></span><span>Tahan untuk lihat ke belakang</span></div>
               <div class="pc-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
               <div class="pc-row"><span class="keys"><kbd>P</kbd></span><span>Ganti peta (4 tema)</span></div>
               <div class="pc-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>

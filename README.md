@@ -26,6 +26,7 @@ npm run build    # typecheck + bundle produksi ke dist/
 | Shift | Nitro (terisi dari drift) |
 | 1 - 4 | Ganti tipe mobil: JDM Drift Coupe → Modern Hypercar → Classic Muscle → Rally Hatch |
 | C | Ganti kamera: Chase → Kap Mesin → Dalam Kabin |
+| B (tahan) | Lihat ke belakang dari kamera aktif (chase / kap mesin / kabin); lepas untuk kembali. Panel HUD kanan atas menampilkan rival terdekat di belakang: nama, posisi, jarak, dan kecepatan mendekat |
 | R | Reset ke checkpoint terakhir (atau Ulang setelah finish) |
 | Esc | Pause — menu jeda: Lanjutkan, Ulangi Balapan, Menu Utama, ganti Mode/Kesulitan/Mobil, Rubber band (waktu ikut berhenti) |
 | F3 | Tampilkan / sembunyikan panel diagnostik (GPU, draw call, permukaan tiap roda) |
