@@ -2,8 +2,10 @@ import { CAR_CONFIGS, type CarConfig } from '../graphics/glbCars';
 import { GLB_MAP_ORDER, GLB_MAPS, glbMapTheme } from '../world/glbMaps';
 import type { MapTheme } from '../world/mapThemes';
 import { buildTrackData } from '../world/track';
+import { CarPreview, type PreviewStatus } from './carPreview';
+import { TIER_DESCRIPTION, TIER_LABEL, TIER_ORDER, tierOfTrack, trackTiers } from './trackTiers';
 
-export type MenuScreen = 'home' | 'cars' | 'tracks' | 'setup' | 'controls' | 'goodbye';
+export type MenuScreen = 'home' | 'cars' | 'tracks' | 'difficulty' | 'controls' | 'goodbye';
 export type RaceMode = 'race' | 'timetrial';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -165,6 +167,8 @@ export class MenuFlow {
   private carFocus = 0;
   private screenName: MenuScreen = 'home';
   private previewStatus: 'ready' | 'loading' | 'failed' = 'ready';
+  private preview: CarPreview;
+  private pendingTrackFix = false;
 
   constructor(state: LobbyState, callbacks: MenuCallbacks) {
     this.state = { ...state };
@@ -179,7 +183,7 @@ export class MenuFlow {
           <p class="menu-tagline">Kebut malam di kota neon. Pilih mobil, pilih trek, gas sampai finish.</p>
           <nav class="menu-nav">
             <button type="button" class="menu-btn primary" data-action="race"><span class="mb-key">▶</span> BALAP</button>
-            <button type="button" class="menu-btn" data-action="cars"><span class="mb-key">01</span> PILIH MOBIL</button>
+            <button type="button" class="menu-btn" data-action="cars"><span class="mb-key">01</span> GARASI</button>
             <button type="button" class="menu-btn" data-action="tracks"><span class="mb-key">02</span> PILIH TREK</button>
             <button type="button" class="menu-btn" data-action="controls"><span class="mb-key">03</span> KONTROL</button>
             <button type="button" class="menu-btn ghost" data-action="quit"><span class="mb-key">✕</span> KELUAR</button>
@@ -206,63 +210,50 @@ export class MenuFlow {
       <section class="menu-screen" data-screen="cars">
         <div class="menu-head">
           <div>
-            <div class="menu-kicker">Garage · 8 Mobil</div>
+            <div class="menu-kicker">Langkah 1 · Garasi · 8 Mobil</div>
             <h1 class="menu-title small">PILIH <span>MOBIL</span></h1>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
         </div>
         <div class="cars-layout">
-          <div class="menu-card car-stats" id="car-stats"></div>
+          <div class="garage-main">
+            <div class="car-preview-wrap">
+              <div class="car-preview" id="car-preview">
+                <div class="car-preview-loading" id="car-preview-loading">◌ Memuat model 3D…</div>
+              </div>
+              <div class="car-preview-hint">Seret untuk memutar mobil · ← → ganti mobil</div>
+            </div>
+            <div class="menu-card car-stats" id="car-stats"></div>
+          </div>
           <div class="cars-bottom">
             <div class="car-strip" id="car-strip"></div>
           </div>
         </div>
         <div class="menu-actions-row">
-          <button type="button" class="menu-btn primary" data-action="setup">LANJUT KE SETELAN ▶</button>
-          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ganti mobil · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
+          <button type="button" class="menu-btn primary" data-action="difficulty">LANJUT KE KESULITAN ▶</button>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ganti mobil · seret untuk memutar · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
         </div>
       </section>
 
-      <section class="menu-screen" data-screen="tracks">
+      <section class="menu-screen" data-screen="difficulty">
         <div class="menu-head">
           <div>
-            <div class="menu-kicker">Sirkuit · ${GLB_MAP_ORDER.length} Trek</div>
-            <h1 class="menu-title small">PILIH <span>TREK</span></h1>
+            <div class="menu-kicker">Langkah 2 · Mode & Kesulitan</div>
+            <h1 class="menu-title small">PILIH <span>KESULITAN</span></h1>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
         </div>
-        <div class="track-grid" id="track-grid"></div>
-        <div class="track-actions">
-          <button type="button" class="menu-btn primary" data-action="setup">LANJUT KE SETELAN ▶</button>
-          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
-        </div>
-      </section>
-
-      <section class="menu-screen" data-screen="setup">
-        <div class="menu-head">
-          <div>
-            <div class="menu-kicker">Siap Balap · Mode & Kesulitan</div>
-            <h1 class="menu-title small">SIAP <span>BALAP</span></h1>
-          </div>
-          <button type="button" class="menu-back" data-action="back">← Kembali</button>
-        </div>
-        <div class="setup-layout">
-          <div class="menu-card setup-summary">
-            <div class="setup-card-head">
-              <span class="lc-label">Mobil</span>
-              <span class="gc-class" id="setup-car-class-pill">Class —</span>
-            </div>
-            <div class="lc-car" id="setup-car-name">—</div>
-            <div class="lc-sub" id="setup-car-class">—</div>
-            <div class="setup-stats" id="setup-car-stats"></div>
-          </div>
-          <div class="menu-card setup-track">
-            <div class="setup-track-thumb" id="setup-track-thumb"><span class="tc-thumb-road"></span></div>
-            <div class="setup-card-head">
-              <span class="lc-label">Trek</span>
-              <span class="lc-sub" id="setup-track-meta">—</span>
-            </div>
-            <div class="lc-track" id="setup-track-name">—</div>
+        <div class="diff-layout">
+          <div class="diff-grid" id="diff-grid">
+            ${TIER_ORDER.map(
+              (tier) => `
+              <button type="button" class="diff-card tier-${tier}" data-diff="${tier}">
+                <span class="diff-tier">${TIER_LABEL[tier]}</span>
+                <span class="diff-en">${tier.toUpperCase()}</span>
+                <span class="diff-desc">${TIER_DESCRIPTION[tier]}</span>
+                <span class="diff-count" id="diff-count-${tier}"></span>
+              </button>`,
+            ).join('')}
           </div>
           <div class="menu-card settings-card setup-card">
             <div class="mode-row">
@@ -272,21 +263,32 @@ export class MenuFlow {
                 <button type="button" class="seg" data-mode="timetrial">Time Trial</button>
               </div>
             </div>
-            <div class="mode-row">
-              <span class="mode-label">KESULITAN</span>
-              <div class="seg-group" id="menu-diff-group">
-                <button type="button" class="seg" data-diff="easy">Mudah</button>
-                <button type="button" class="seg" data-diff="normal">Normal</button>
-                <button type="button" class="seg" data-diff="hard">Sulit</button>
-              </div>
-            </div>
             <label class="rb-row"><input type="checkbox" id="menu-rb-toggle" /> Rubber band (maks ±5%)</label>
-            <p class="settings-note">Kesulitan & rubber band berlaku untuk mode Balapan. Tekan <kbd>M</kbd> di dalam balapan untuk bisu suara.</p>
+            <p class="settings-note">Kesulitan menentukan grup trek yang tersedia dan kecepatan AI. Rubber band & kesulitan berlaku untuk mode Balapan. Tekan <kbd>M</kbd> di dalam balapan untuk bisu suara.</p>
+            <div class="diff-summary">
+              <div><span class="lc-label">Mobil</span><b id="diff-car-name">—</b></div>
+              <div><span class="lc-label">Trek</span><b id="diff-track-name">—</b></div>
+            </div>
           </div>
         </div>
-        <div class="setup-actions">
+        <div class="menu-actions-row">
+          <button type="button" class="menu-btn primary" data-action="tracks">LANJUT KE TREK ▶</button>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ubah kesulitan · <kbd>Enter</kbd> lanjut · <kbd>Esc</kbd> kembali</div>
+        </div>
+      </section>
+
+      <section class="menu-screen" data-screen="tracks">
+        <div class="menu-head">
+          <div>
+            <div class="menu-kicker" id="track-kicker">Sirkuit</div>
+            <h1 class="menu-title small">PILIH <span>TREK</span></h1>
+          </div>
+          <button type="button" class="menu-back" data-action="back">← Kembali</button>
+        </div>
+        <div class="track-grid" id="track-grid"></div>
+        <div class="track-actions">
           <button type="button" class="menu-btn primary" data-action="start">▶ MULAI BALAP</button>
-          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> ubah · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
         </div>
       </section>
 
@@ -327,9 +329,12 @@ export class MenuFlow {
     root.querySelectorAll<HTMLElement>('.menu-screen').forEach((s) => {
       this.screens[s.dataset.screen!] = s;
     });
+    this.preview = new CarPreview(this.root.querySelector<HTMLElement>('#car-preview')!);
+    this.preview.onStatus = (status: PreviewStatus) => this.setPreviewStatus(status);
     this.bindEvents();
     this.renderCarStats();
     this.renderCarStrip();
+    this.renderDifficulty();
     this.renderTracks();
     this.sync();
   }
@@ -363,13 +368,13 @@ export class MenuFlow {
       if (!action) return;
       this.cb.onUiClick();
       if (action === 'start') this.cb.onStart();
-      else if (action === 'race' || action === 'setup') this.show('setup');
-      else if (action === 'cars') this.show('cars');
+      else if (action === 'race' || action === 'cars') this.show('cars');
+      else if (action === 'difficulty') this.show('difficulty');
       else if (action === 'tracks') this.show('tracks');
       else if (action === 'controls') this.show('controls');
       else if (action === 'quit') this.show('goodbye');
       else if (action === 'home') this.show('home');
-      else if (action === 'back') this.show('home');
+      else if (action === 'back') this.back();
     });
 
     const rb = this.root.querySelector<HTMLInputElement>('#menu-rb-toggle')!;
@@ -396,7 +401,7 @@ export class MenuFlow {
       } else if (e.code === 'Escape') {
         e.preventDefault();
         this.cb.onUiClick();
-        this.show('home');
+        this.back();
       } else if (visible === 'cars') {
         if (e.code === 'ArrowRight') {
           e.preventDefault();
@@ -407,37 +412,36 @@ export class MenuFlow {
         } else if (e.code === 'Enter') {
           e.preventDefault();
           this.cb.onUiClick();
-          this.show('setup');
+          this.show('difficulty');
         } else if (/^Digit[1-8]$/.test(e.code)) {
           const idx = Number(e.code.slice(5)) - 1;
           if (idx < CAR_CONFIGS.length) this.focusCar(idx, true);
         }
-      } else if (visible === 'tracks') {
-        const idx = GLB_MAP_ORDER.indexOf(this.state.trackId);
+      } else if (visible === 'difficulty') {
         if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
           e.preventDefault();
           const dir = e.code === 'ArrowRight' ? 1 : -1;
-          const next = GLB_MAP_ORDER[(idx + dir + GLB_MAP_ORDER.length) % GLB_MAP_ORDER.length];
-          this.cb.onTrack(next);
+          const idx = TIER_ORDER.indexOf(this.state.difficulty);
+          const next = TIER_ORDER[(idx + dir + TIER_ORDER.length) % TIER_ORDER.length];
+          this.cb.onDifficulty(next);
         } else if (e.code === 'Enter') {
           e.preventDefault();
           this.cb.onUiClick();
-          this.show('setup');
+          this.show('tracks');
         }
-      } else if (visible === 'setup') {
-        const buttons = Array.from(this.screens[visible].querySelectorAll<HTMLElement>('.seg'));
-        let idx = buttons.findIndex((b) => b.classList.contains('kbd-focus'));
-        if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
+      } else if (visible === 'tracks') {
+        const tier = this.tierTracks();
+        const idx = Math.max(0, tier.indexOf(this.state.trackId));
+        if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
           e.preventDefault();
-          idx = idx < 0 ? 0 : (idx + 1) % buttons.length;
-          buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
-        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
+          const dir = e.code === 'ArrowRight' ? 1 : -1;
+          const next = tier[(idx + dir + tier.length) % tier.length];
+          if (next) this.cb.onTrack(next);
+        } else if (e.code === 'Enter') {
           e.preventDefault();
-          idx = idx < 0 ? buttons.length - 1 : (idx - 1 + buttons.length) % buttons.length;
-          buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
-        } else if (e.code === 'Enter' && idx >= 0) {
-          e.preventDefault();
-          buttons[idx].click();
+          this.cb.onUiClick();
+          this.show('tracks');
+          this.cb.onStart();
         }
       }
     });
@@ -448,7 +452,39 @@ export class MenuFlow {
     const car = CAR_CONFIGS[index];
     this.renderCarStats();
     this.renderCarStrip();
+    if (this.screenName === 'cars') this.preview.setCar(car.id);
     if (apply) this.cb.onCar(car.id);
+  }
+
+  private tierTracks(): string[] {
+    return trackTiers()[this.state.difficulty] ?? GLB_MAP_ORDER;
+  }
+
+  private ensureTrackInTier() {
+    if (this.pendingTrackFix) return;
+    const tier = this.tierTracks();
+    if (!tier.length || tier.includes(this.state.trackId)) return;
+    this.pendingTrackFix = true;
+    this.cb.onTrack(tier[0]);
+    this.pendingTrackFix = false;
+  }
+
+  private back() {
+    if (this.screenName === 'cars' || this.screenName === 'controls') this.show('home');
+    else if (this.screenName === 'difficulty') this.show('cars');
+    else if (this.screenName === 'tracks') this.show('difficulty');
+    else this.show('home');
+  }
+
+  private setPreviewStatus(status: PreviewStatus) {
+    this.previewStatus = status;
+    const overlay = this.root.querySelector<HTMLElement>('#car-preview-loading');
+    if (overlay) {
+      overlay.classList.toggle('hidden', status === 'ready');
+      overlay.textContent =
+        status === 'loading' ? '◌ Memuat model 3D…' : status === 'failed' ? '⚠ Model 3D gagal dimuat' : '';
+    }
+    this.refreshStatus();
   }
 
   private renderCarStats() {
@@ -480,7 +516,7 @@ export class MenuFlow {
     if (this.previewStatus === 'loading') return '◌ Memuat model 3D…';
     if (this.previewStatus === 'failed') return '⚠ Model 3D gagal dimuat — pratinjau cadangan';
     const car = CAR_CONFIGS.find((c) => c.id === this.state.carId);
-    return car && car.id === this.state.carId ? '● Mobil terpasang' : 'Klik / Enter untuk memakai mobil ini';
+    return car && car.id === this.state.carId ? '● Mobil terpasang · seret pratinjau untuk memutar' : 'Pilih mobil ini untuk dipakai';
   }
 
   private refreshStatus() {
@@ -515,11 +551,24 @@ export class MenuFlow {
     ).join('');
   }
 
+  private renderDifficulty() {
+    const tiers = trackTiers();
+    this.root.querySelectorAll<HTMLElement>('#diff-grid .diff-card').forEach((card) => {
+      const tier = card.dataset.diff as Difficulty;
+      card.classList.toggle('on', tier === this.state.difficulty);
+      const count = card.querySelector('.diff-count');
+      if (count) count.textContent = `${tiers[tier].length} trek tersedia`;
+    });
+  }
+
   private renderTracks() {
     const grid = this.root.querySelector('#track-grid');
     if (!grid) return;
+    const tier = this.tierTracks();
+    const kicker = this.root.querySelector('#track-kicker');
+    if (kicker) kicker.textContent = `Kesulitan ${TIER_LABEL[this.state.difficulty].toLowerCase()} · ${tier.length} trek`;
     const best = readBestLaps();
-    grid.innerHTML = GLB_MAP_ORDER.map((id) => {
+    grid.innerHTML = tier.map((id) => {
       const info = TRACK_INFO[id] ?? { name: glbMapTheme(id).label, subtitle: '', difficulty: 'Sedang', laps: 3, accent: '#3df2ff', accent2: '#ff3bd4' };
       const theme = glbMapTheme(id);
       const bg = theme.sky[0];
@@ -536,7 +585,7 @@ export class MenuFlow {
           <div class="tc-sub">${info.subtitle}</div>
           <div class="tc-meta">
             <span><b>${info.laps}</b> lap</span>
-            <span><b>${info.difficulty}</b></span>
+            <span><b>Kesulitan ${TIER_LABEL[tierOfTrack(id)]}</b></span>
             <span class="tc-theme">Tema ${theme.label}</span>
           </div>
         </div>
@@ -545,11 +594,14 @@ export class MenuFlow {
   }
 
   setState(state: Partial<LobbyState>) {
+    const prevDifficulty = this.state.difficulty;
     this.state = { ...this.state, ...state };
     const idx = CAR_CONFIGS.findIndex((c) => c.id === this.state.carId);
     if (idx >= 0) this.carFocus = idx;
+    if (state.difficulty && state.difficulty !== prevDifficulty) this.ensureTrackInTier();
     this.renderCarStats();
     this.renderCarStrip();
+    this.renderDifficulty();
     this.renderTracks();
     this.sync();
   }
@@ -566,7 +618,9 @@ export class MenuFlow {
     set('#home-track-name', info.name);
     set('#home-track-meta', `${info.difficulty} · ${info.laps} lap · ${glbMapTheme(this.state.trackId).label}`);
     set('#home-mode', this.state.mode === 'race' ? 'Balapan' : 'Time Trial');
-    set('#home-diff', this.state.difficulty === 'easy' ? 'Mudah' : this.state.difficulty === 'normal' ? 'Normal' : 'Sulit');
+    set('#home-diff', TIER_LABEL[this.state.difficulty]);
+    set('#diff-car-name', `${car.name} · Class ${car.class}`);
+    set('#diff-track-name', `${info.name} · ${TIER_LABEL[tierOfTrack(this.state.trackId)]}`);
     set('#setup-car-name', car.name);
     set('#setup-car-class', `${car.modelName}`);
     const pill = this.root.querySelector('#setup-car-class-pill');
@@ -611,10 +665,19 @@ export class MenuFlow {
     for (const [name, el] of Object.entries(this.screens)) {
       el.classList.toggle('active', name === screen);
     }
-    if (screen === 'tracks') this.renderTracks();
+    if (screen === 'tracks') {
+      this.ensureTrackInTier();
+      this.renderTracks();
+    }
+    if (screen === 'difficulty') this.renderDifficulty();
     if (screen === 'cars') {
       this.renderCarStats();
       this.renderCarStrip();
+      const car = CAR_CONFIGS[this.carFocus] ?? CAR_CONFIGS[0];
+      this.preview.setCar(car.id);
+      this.preview.start();
+    } else {
+      this.preview.stop();
     }
   }
 
