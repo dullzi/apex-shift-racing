@@ -30,7 +30,7 @@ import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
 import { Input } from './input';
-import { Hud, type RaceView } from '../ui/hud';
+import { Hud, type RaceView, type RearCarInfo } from '../ui/hud';
 import { AudioEngine } from '../audio/audio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
@@ -793,6 +793,27 @@ ${parts[2]}   ${parts[3]}`;
     }
   }
 
+  /** Closest rival running behind the player, for the look-back HUD panel. */
+  private buildRearInfo(): RearCarInfo | null {
+    let best: Racer | null = null;
+    let bestGap = Infinity;
+    for (const r of this.racers) {
+      if (r.isPlayer) continue;
+      const gap = this.player.distance - r.distance;
+      if (gap < 0 || gap >= bestGap) continue;
+      best = r;
+      bestGap = gap;
+    }
+    if (!best) return null;
+    return {
+      name: best.name,
+      color: best.color,
+      position: this.order.indexOf(this.racers.indexOf(best)) + 1,
+      gapMeters: bestGap,
+      closing: best.vehicle.telemetry.signedSpeed - this.vehicle.telemetry.signedSpeed,
+    };
+  }
+
   private buildRaceView(): RaceView {
     const standings = this.order.map((racerIndex, i) => {
       const r = this.racers[racerIndex];
@@ -882,7 +903,10 @@ ${parts[2]}   ${parts[3]}`;
       }
     }
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
+    this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
     this.cameraRig.update(dt, this.vehicle);
+    this.hud.setLookingBack(this.cameraRig.lookingBack);
+    this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
     const playerInput = this.input.vehicleInput();
     const impact = !this.paused && this.race.phase === 'racing' && !this.player.braking && speedNow > 4 && decel > 10

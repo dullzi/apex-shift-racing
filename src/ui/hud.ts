@@ -33,6 +33,26 @@ export interface RaceView {
   standings: StandingRow[];
 }
 
+export interface RearCarInfo {
+  name: string;
+  color: number;
+  position: number;
+  gapMeters: number;
+  closing: number;
+}
+
+function closingState(closing: number) {
+  if (closing > 1.5) return 'close';
+  if (closing < -1.5) return 'far';
+  return 'steady';
+}
+
+function closingLabel(closing: number) {
+  if (closing > 1.5) return `Mendekat ${closing.toFixed(0)} m/s`;
+  if (closing < -1.5) return `Menjauh ${Math.abs(closing).toFixed(0)} m/s`;
+  return 'Stabil';
+}
+
 class Minimap {
   private ctx: CanvasRenderingContext2D;
   private bg: HTMLCanvasElement;
@@ -189,6 +209,16 @@ export class Hud {
   private pauseHelp = el('pause-help');
   private pauseControls = el('pause-controls');
   private minimap: Minimap;
+  private lookBackChip = el('hud-lookback');
+  private rearRoot = el('rear-info');
+  private rearKicker = el('rear-kicker');
+  private rearPos = el('rear-pos');
+  private rearDot = el('rear-dot');
+  private rearName = el('rear-name');
+  private rearGap = el('rear-gap');
+  private rearTrend = el('rear-trend');
+  private lastRearKey = '';
+  private lastLookingBack = false;
 
   private lastSpeed = -1;
   private lastGear = '';
@@ -361,6 +391,42 @@ export class Hud {
   setCamera(label: string, mode: string) {
     this.camera.textContent = label;
     el('hud').classList.toggle('mode-cockpit', mode === 'cockpit');
+  }
+
+  setLookingBack(active: boolean) {
+    if (active === this.lastLookingBack) return;
+    this.lastLookingBack = active;
+    this.lookBackChip.classList.toggle('active', active);
+    this.rearRoot.classList.toggle('looking', active);
+    this.rearKicker.textContent = active ? 'Lihat Belakang' : 'Mobil Belakang';
+  }
+
+  /** Panel under the race bar: nearest rival chasing the player from behind. */
+  updateRear(rear: RearCarInfo | null, visible: boolean) {
+    this.rearRoot.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    const key = rear
+      ? `${rear.name}:${rear.position}:${Math.round(rear.gapMeters)}:${closingLabel(rear.closing)}:${rear.color}`
+      : 'empty';
+    if (key === this.lastRearKey) return;
+    this.lastRearKey = key;
+    if (!rear) {
+      this.rearPos.textContent = '—';
+      this.rearDot.style.background = 'transparent';
+      this.rearName.textContent = 'Belakang kosong';
+      this.rearGap.textContent = '—';
+      this.rearTrend.textContent = 'Belum ada mobil di belakang';
+      this.rearTrend.className = 'rear-trend';
+      this.rearRoot.classList.remove('danger');
+      return;
+    }
+    this.rearPos.textContent = `P${rear.position}`;
+    this.rearDot.style.background = `#${rear.color.toString(16).padStart(6, '0')}`;
+    this.rearName.textContent = rear.name;
+    this.rearGap.textContent = `${Math.max(0, Math.round(rear.gapMeters))} m`;
+    this.rearTrend.textContent = closingLabel(rear.closing);
+    this.rearTrend.className = `rear-trend ${closingState(rear.closing)}`;
+    this.rearRoot.classList.toggle('danger', closingState(rear.closing) === 'close');
   }
 
   setCarName(label: string) {

@@ -48,6 +48,7 @@ body {
 .help,
 .race-bar,
 .minimap-wrap,
+.rear-info,
 .dash,
 .diag {
   background: linear-gradient(160deg, rgba(14, 19, 36, 0.72), rgba(6, 9, 18, 0.66));
@@ -133,6 +134,16 @@ body {
 .chip.sound.muted {
   color: var(--amber);
   border-color: rgba(255, 195, 74, 0.45);
+}
+
+.chip.lookback {
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.chip.lookback.active {
+  color: var(--amber);
+  border-color: rgba(255, 195, 74, 0.65);
+  background: rgba(255, 195, 74, 0.14);
 }
 
 /* --- diagnostics overlay (F3, hidden by default) --- */
@@ -476,6 +487,139 @@ kbd {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* --- rear info: nearest rival behind (hold B to look back) --- */
+.rear-info {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  width: 252px;
+  padding: 9px 13px 10px;
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.rear-info.hidden {
+  display: none;
+}
+
+.rear-info.looking {
+  border-color: rgba(255, 195, 74, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 195, 74, 0.22), 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+
+.rear-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rear-kicker {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rear-info.looking .rear-kicker {
+  color: var(--amber);
+}
+
+.rear-pos {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.rear-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rear-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.25);
+}
+
+.rear-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.rear-gap {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.rear-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid rgba(120, 220, 255, 0.12);
+  padding-top: 5px;
+}
+
+.rear-trend {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rear-trend.close {
+  color: #ff5b6e;
+  text-shadow: 0 0 10px rgba(255, 91, 110, 0.4);
+}
+
+.rear-trend.far {
+  color: #3ddc84;
+}
+
+.rear-hint {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(140, 170, 205, 0.75);
+  white-space: nowrap;
+}
+
+.rear-hint kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(120, 220, 255, 0.28);
+  background: rgba(61, 242, 255, 0.08);
+  color: var(--cyan);
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.rear-info.danger .rear-gap {
+  color: #ff5b6e;
 }
 
 /* --- speedometer (bottom right) --- */

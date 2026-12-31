@@ -22,12 +22,17 @@ export class CameraRig {
   private smoothedFov = 62;
   private initialized = false;
   private shakeTime = 0;
+  private lookBack = false;
+  private lookBackBlend = 0;
 
   private forward = new THREE.Vector3();
   private up = new THREE.Vector3();
   private right = new THREE.Vector3();
   private targetPos = new THREE.Vector3();
   private targetLook = new THREE.Vector3();
+  private rearPos = new THREE.Vector3();
+  private rearLook = new THREE.Vector3();
+  private lookDir = new THREE.Vector3();
   private flatForward = new THREE.Vector3();
   private carPos = new THREE.Vector3();
 
@@ -46,6 +51,15 @@ export class CameraRig {
 
   snap() {
     this.initialized = false;
+  }
+
+  /** Hold-to-look-back: swings the camera round to watch the road behind. */
+  setLookBack(active: boolean) {
+    this.lookBack = active;
+  }
+
+  get lookingBack() {
+    return this.lookBackBlend > 0.5;
   }
 
   resize(aspect: number) {
@@ -67,7 +81,14 @@ export class CameraRig {
     const targetFov = baseFov + Math.min(1, speed / 70) * 8 + nitro * 10;
     const fovLambda = nitro ? 4 : 2.5;
 
-    this.cockpit.group.visible = this.mode === 'cockpit';
+    const lookTarget = this.lookBack ? 1 : 0;
+    const blendRate = this.lookBack ? 16 : 10;
+    this.lookBackBlend += (lookTarget - this.lookBackBlend) * (1 - Math.exp(-blendRate * dt));
+    if (this.lookBackBlend < 0.002) this.lookBackBlend = 0;
+    else if (this.lookBackBlend > 0.998) this.lookBackBlend = 1;
+    const b = this.lookBackBlend * this.lookBackBlend * (3 - 2 * this.lookBackBlend);
+
+    this.cockpit.group.visible = this.mode === 'cockpit' && b < 0.5;
 
     if (this.mode === 'chase') {
       this.flatForward.set(this.forward.x, 0, this.forward.z);
@@ -82,53 +103,66 @@ export class CameraRig {
       this.targetLook.copy(this.carPos).addScaledVector(this.flatForward, 4.5);
       this.targetLook.y = this.carPos.y + 1.05;
 
+      if (b > 0.001) {
+        this.rearPos.copy(this.carPos).addScaledVector(this.flatForward, dist + 0.8);
+        this.rearPos.y = this.carPos.y + 2.45 + Math.sin(Math.PI * b) * 1.4;
+        this.rearLook.copy(this.carPos).addScaledVector(this.flatForward, -6.5);
+        this.rearLook.y = this.carPos.y + 0.95;
+        this.targetPos.lerp(this.rearPos, b);
+        this.targetLook.lerp(this.rearLook, b);
+      }
+
       if (!this.initialized) {
         this.smoothedPos.copy(this.targetPos);
         this.smoothedLook.copy(this.targetLook);
         this.smoothedFov = targetFov;
         this.initialized = true;
       }
-      const posLambda = 6.5;
-      const lookLambda = 9;
+      const posLambda = 6.5 + b * 5;
+      const lookLambda = 9 + b * 7;
       this.smoothedPos.lerp(this.targetPos, 1 - Math.exp(-posLambda * dt));
       this.smoothedLook.lerp(this.targetLook, 1 - Math.exp(-lookLambda * dt));
 
       this.camera.position.copy(this.smoothedPos);
       this.camera.lookAt(this.smoothedLook);
-    } else if (this.mode === 'hood') {
-      this.camera.up.set(0, 1, 0);
-      this.targetPos
-        .copy(this.carPos)
-        .addScaledVector(this.forward, 0.55)
-        .addScaledVector(this.up, 0.44);
-      this.camera.position.copy(this.targetPos);
-      this.targetLook
-        .copy(this.carPos)
-        .addScaledVector(this.forward, 24)
-        .addScaledVector(this.up, 0.3);
-      this.camera.lookAt(this.targetLook);
     } else {
-      // Driver's eye point: left-hand seat inside the cabin, rigid to the body.
-      this.camera.up.copy(this.up);
-      this.targetPos
-        .copy(this.carPos)
-        .addScaledVector(this.right, -0.34)
-        .addScaledVector(this.up, 0.22)
-        .addScaledVector(this.forward, -0.34);
-      this.camera.position.copy(this.targetPos);
-      this.targetLook
-        .copy(this.carPos)
-        .addScaledVector(this.forward, 30)
-        .addScaledVector(this.up, 0.28);
-      this.camera.lookAt(this.targetLook);
-      this.cockpit.update({
-        speedKmh: vehicle.telemetry.speedKmh,
-        rpm: vehicle.telemetry.rpm,
-        gear: vehicle.telemetry.gear,
-        nitro: vehicle.telemetry.nitro,
-        nitroActive: vehicle.telemetry.nitroActive,
-        steerAngle: vehicle.steerAngle,
-      });
+      // Turntable rotation around the car's up axis: 0 = forward, PI = looking back.
+      this.lookDir.copy(this.forward).applyAxisAngle(this.up, Math.PI * b);
+      if (this.mode === 'hood') {
+        this.camera.up.set(0, 1, 0);
+        this.targetPos
+          .copy(this.carPos)
+          .addScaledVector(this.forward, 0.55)
+          .addScaledVector(this.up, 0.44);
+        this.camera.position.copy(this.targetPos);
+        this.targetLook
+          .copy(this.carPos)
+          .addScaledVector(this.lookDir, 24)
+          .addScaledVector(this.up, 0.3);
+        this.camera.lookAt(this.targetLook);
+      } else {
+        // Driver's eye point: left-hand seat inside the cabin, rigid to the body.
+        this.camera.up.copy(this.up);
+        this.targetPos
+          .copy(this.carPos)
+          .addScaledVector(this.right, -0.34)
+          .addScaledVector(this.up, 0.22)
+          .addScaledVector(this.forward, -0.34);
+        this.camera.position.copy(this.targetPos);
+        this.targetLook
+          .copy(this.carPos)
+          .addScaledVector(this.lookDir, 30)
+          .addScaledVector(this.up, 0.28);
+        this.camera.lookAt(this.targetLook);
+        this.cockpit.update({
+          speedKmh: vehicle.telemetry.speedKmh,
+          rpm: vehicle.telemetry.rpm,
+          gear: vehicle.telemetry.gear,
+          nitro: vehicle.telemetry.nitro,
+          nitroActive: vehicle.telemetry.nitroActive,
+          steerAngle: vehicle.steerAngle,
+        });
+      }
     }
 
     this.smoothedFov += (targetFov - this.smoothedFov) * (1 - Math.exp(-fovLambda * dt));
