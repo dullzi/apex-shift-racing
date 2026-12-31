@@ -16,6 +16,14 @@ export interface CarVisual {
   exhausts: THREE.Vector3[];
   /** Meshes share geometry/materials with a cached template, so they must not be disposed. */
   sharedResources?: boolean;
+  /** GLB cars keep their modelled wheels as pivots inside the model, in FL, FR, RL, RR order. */
+  glbWheels?: GlbWheelPivot[];
+}
+
+export interface GlbWheelPivot {
+  node: THREE.Object3D;
+  base: THREE.Quaternion;
+  front: boolean;
 }
 
 export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
@@ -76,6 +84,15 @@ export function updateCarVisual(
 
   _upVec.set(0, 1, 0).applyQuaternion(bodyQuat);
   _down.copy(_upVec).multiplyScalar(-1);
+
+  if (visual.glbWheels?.length) {
+    for (let i = 0; i < visual.glbWheels.length; i++) {
+      const w = visual.glbWheels[i];
+      _qSteer.setFromAxisAngle(_up, w.front ? vehicle.steerAngle : 0);
+      _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
+      w.node.quaternion.copy(w.base).multiply(_qSteer).multiply(_qSpin);
+    }
+  }
 
   const ctrl = vehicle.controller;
   for (let i = 0; i < Math.min(4, visual.wheels.length); i++) {

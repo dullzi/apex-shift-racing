@@ -10,7 +10,7 @@ import { createNightEnvironmentTexture } from '../world/environment';
 import { glbMapDef, type MapAtmosphere } from '../world/glbMaps';
 import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { getCarVisual } from '../graphics/glbCars';
-import { BODY_ORIGIN_HEIGHT } from '../graphics/carModels';
+import { BODY_ORIGIN_HEIGHT, WHEEL_RADIUS } from '../graphics/carModels';
 import type { CarVisual } from '../graphics/carMesh';
 import { PromoFx } from './promoParticles';
 
@@ -444,11 +444,14 @@ export class PromoMode {
     group.rotation.order = 'YXZ';
     group.rotation.set(0, 0, 0);
     if (!group.parent) this.scene.add(group);
+    const wheels: WheelRef[] = visual.glbWheels?.length
+      ? visual.glbWheels.map((w) => ({ node: w.node, base: w.base }))
+      : findWheels(group);
     const actor: PromoActor = {
       id: carId,
       visual,
       group,
-      wheels: findWheels(group),
+      wheels,
       spin: 0,
       lastS: NaN,
     };
@@ -812,7 +815,7 @@ export class PromoMode {
     if (ds > track.length * 0.5) ds -= track.length;
     if (ds < -track.length * 0.5) ds += track.length;
     a.lastS = s;
-    a.spin += ds / 0.34;
+    a.spin += ds / WHEEL_RADIUS;
     a.group.position.set(x, y, z);
     a.group.rotation.order = 'YXZ';
     a.group.rotation.set(o.pitch ?? 0, Math.atan2(sm.tangent.x, sm.tangent.z) + (o.drift ?? 0), o.roll ?? 0);

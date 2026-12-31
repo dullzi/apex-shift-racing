@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BODY_ORIGIN_HEIGHT } from './carModels';
-import type { CarVisual } from './carMesh';
+import type { CarVisual, GlbWheelPivot } from './carMesh';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS, type CarConfig } from './carsConfig';
 
 export type { CarConfig };
@@ -110,7 +110,80 @@ function setupMeshes(root: THREE.Object3D, config: CarConfig) {
   });
 }
 
-function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
+const WHEEL_PART_RE = /(?:wheel|rim[_ ]|tyre|tire|rotor)/i;
+const WHEEL_SKIP_RE = /steering|caliper|brake|spare/i;
+const WHEEL_ORDER: readonly (readonly [string, boolean])[] = [
+  ['LF', true],
+  ['RF', true],
+  ['LB', false],
+  ['RB', false],
+];
+
+/**
+ * Group the modelled wheel meshes of a normalized GLB car under four pivots so they
+ * can spin/steer independently of the body. Models with fused or missing wheel
+ * geometry (e.g. stylized wheels merged per side) are left untouched.
+ */
+function buildWheelPivots(road: THREE.Group): void {
+  road.updateMatrixWorld(true);
+  const inv = road.matrixWorld.clone().invert();
+  const items: { mesh: THREE.Mesh; center: THREE.Vector3 }[] = [];
+  road.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    let matched = false;
+    for (let n: THREE.Object3D | null = o; n && n !== road; n = n.parent) {
+      const name = n.name || '';
+      if (WHEEL_SKIP_RE.test(name)) return;
+      if (WHEEL_PART_RE.test(name)) matched = true;
+    }
+    if (!matched) return;
+    const box = new THREE.Box3().setFromObject(mesh);
+    items.push({ mesh, center: box.getCenter(new THREE.Vector3()).applyMatrix4(inv) });
+  });
+  if (items.length < 4) return;
+  const groups = new Map<string, { center: THREE.Vector3; nodes: THREE.Mesh[] }>();
+  for (const it of items) {
+    const key = (it.center.x < 0 ? 'L' : 'R') + (it.center.z >= 0 ? 'F' : 'B');
+    let g = groups.get(key);
+    if (!g) {
+      g = { center: new THREE.Vector3(), nodes: [] };
+      groups.set(key, g);
+    }
+    g.center.add(it.center);
+    g.nodes.push(it.mesh);
+  }
+  if (groups.size !== 4 || !WHEEL_ORDER.every(([key]) => groups.has(key))) return;
+  road.updateMatrixWorld(true);
+  for (const [key, front] of WHEEL_ORDER) {
+    const g = groups.get(key)!;
+    const pivot = new THREE.Group();
+    pivot.name = `WheelPivot_${key}`;
+    pivot.userData.wheelPivot = true;
+    pivot.userData.frontWheel = front;
+    pivot.position.copy(g.center).multiplyScalar(1 / g.nodes.length);
+    road.add(pivot);
+    pivot.updateMatrixWorld(true);
+    for (const node of g.nodes) pivot.attach(node);
+  }
+}
+
+function collectWheelPivots(road: THREE.Object3D): GlbWheelPivot[] {
+  const found = new Map<string, GlbWheelPivot>();
+  road.traverse((o) => {
+    if (!o.userData?.wheelPivot) return;
+    const key = o.name.replace(/^WheelPivot_/, '');
+    found.set(key, { node: o, base: o.quaternion.clone(), front: !!o.userData.frontWheel });
+  });
+  const out: GlbWheelPivot[] = [];
+  for (const [key] of WHEEL_ORDER) {
+    const w = found.get(key);
+    if (w) out.push(w);
+  }
+  return out;
+}
+
+function buildVisual(config: CarConfig, scene: THREE.Group, glbWheels: GlbWheelPivot[] = []): CarVisual {
   const group = new THREE.Group();
   group.name = `Car_${config.id}`;
   group.add(scene);
@@ -139,6 +212,7 @@ function buildVisual(config: CarConfig, scene: THREE.Group): CarVisual {
     headlight,
     underglow,
     exhausts,
+    glbWheels,
   };
 }
 
@@ -182,6 +256,7 @@ async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
   road.name = 'RoadOffset';
   road.position.y = -BODY_ORIGIN_HEIGHT;
   road.add(spin);
+  buildWheelPivots(road);
 
   return road;
 }
@@ -202,7 +277,7 @@ export async function getCarVisual(id: string): Promise<CarVisual> {
   // can move and show/hide independently.
   // SkeletonUtils keeps skinned models (e.g. SLK 55) bound to their cloned bones.
   const road = cloneSkinned(await pending) as THREE.Group;
-  const visual = buildVisual(config, road);
+  const visual = buildVisual(config, road, collectWheelPivots(road));
   visual.sharedResources = true;
   return visual;
 }

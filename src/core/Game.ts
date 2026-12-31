@@ -1061,6 +1061,8 @@ ${parts[2]}   ${parts[3]}`;
       this.world.step();
     }
 
+    this.stickGlbRacersToRoad();
+
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
       const after = r.vehicle.body.translation();
@@ -1089,6 +1091,25 @@ ${parts[2]}   ${parts[3]}`;
 
     this.updateStandings();
     if (this.race.phase === 'racing') this.guardTrackLimits();
+  }
+
+  /**
+   * GLB circuits follow uneven terrain; keep the chassis hugging the measured road
+   * surface so a fast crest never leaves the wheels visibly hovering over the asphalt.
+   */
+  private stickGlbRacersToRoad() {
+    const roadY = this.track.roadY;
+    if (!roadY) return;
+    for (const r of this.racers) {
+      const body = r.vehicle.body;
+      const p = body.translation();
+      const prog = progressAt(this.track, p.x, p.z, r.hintIndex);
+      const gap = p.y - roadY[prog.index];
+      if (gap <= 0.82 || gap > 1.6) continue;
+      body.setTranslation({ x: p.x, y: roadY[prog.index] + 0.82, z: p.z }, true);
+      const lv = body.linvel();
+      if (lv.y > 0) body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true);
+    }
   }
 
   /** Safety net: if the player ever ends up outside the barriers, put it back on the road. */
