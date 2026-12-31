@@ -10,9 +10,12 @@ async function boot() {
 
   await RAPIER.init();
   const game = new Game(canvas);
-  game.start();
-
   (window as unknown as { __neonApex?: Game }).__neonApex = game;
+
+  await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 20000))]);
+  game.start();
+  document.body.classList.add('app-ready');
+  document.getElementById('boot-loading')?.remove();
 }
 
 boot().catch((err) => {

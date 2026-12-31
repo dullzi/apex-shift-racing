@@ -745,6 +745,24 @@
   display: none;
 }
 
+.home-car-loading {
+  position: absolute;
+  right: 12%;
+  top: 44%;
+  z-index: 2;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  background: rgba(5, 5, 7, 0.6);
+  font: 600 11px/1.4 var(--font-mono, monospace);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffb36a;
+}
+
+.home-car-loading.hidden {
+  display: none;
+}
+
 /* ---------------- setup (SIAP BALAP) ---------------- */
 .setup-layout {
   margin-top: 20px;

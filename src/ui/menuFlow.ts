@@ -200,6 +200,7 @@ export class MenuFlow {
           </nav>
           <div class="menu-hint"><kbd>↑</kbd><kbd>↓</kbd> pilih · <kbd>Enter</kbd> buka · <kbd>Esc</kbd> kembali</div>
         </div>
+        <div class="home-car-loading" id="home-car-loading">◌ Memuat model mobil…</div>
         <div class="telemetry-strip">
           <span class="ts-group"><b id="home-car-name">—</b><i>|</i><span id="home-car-class">CLASS —</span></span>
           <span class="ts-sep"></span>
@@ -622,11 +623,13 @@ export class MenuFlow {
   setCarLoading(loading: boolean) {
     if (loading) this.previewStatus = 'loading';
     else if (this.previewStatus === 'loading') this.previewStatus = 'ready';
+    this.root.querySelector('#home-car-loading')?.classList.toggle('hidden', !loading);
     this.refreshStatus();
   }
 
   setCarFailed(failed: boolean) {
     this.previewStatus = failed ? 'failed' : 'ready';
+    this.root.querySelector('#home-car-loading')?.classList.add('hidden');
     this.refreshStatus();
   }
 

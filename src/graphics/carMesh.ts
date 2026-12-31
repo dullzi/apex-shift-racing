@@ -18,6 +18,10 @@ export interface CarVisual {
   sharedResources?: boolean;
   /** GLB cars keep their modelled wheels as pivots inside the model, in FL, FR, RL, RR order. */
   glbWheels?: GlbWheelPivot[];
+  /** Procedural stand-in shown only if the real GLB model fails to load. */
+  placeholder?: boolean;
+  /** Set when a placeholder is deliberately revealed as the last-resort fallback. */
+  fallback?: boolean;
 }
 
 export interface GlbWheelPivot {
@@ -28,6 +32,7 @@ export interface GlbWheelPivot {
 
 export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
   const group = new THREE.Group();
+  group.visible = false;
   const model = buildCarModel(type, paintColor);
   group.add(model.body);
   for (const w of model.wheels) group.add(w);
@@ -54,6 +59,7 @@ export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): 
     headlight,
     underglow,
     exhausts: model.exhausts,
+    placeholder: true,
   };
 }
 

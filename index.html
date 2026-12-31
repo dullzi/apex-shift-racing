@@ -5,11 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>Neon Apex — Tahap 4</title>
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #05060e; color: #f5f5f5; font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif; }
+      body:not(.app-ready) > *:not(#boot-loading) { display: none !important; }
+      #boot-loading { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(ellipse at 50% 45%, #14162a 0%, #05060e 70%); color: #f5f5f5; }
+      #boot-loading .boot-title { font-size: 34px; font-weight: 800; letter-spacing: 0.28em; text-transform: uppercase; }
+      #boot-loading .boot-title span { color: #ff5a1f; }
+      #boot-loading .boot-sub { font-size: 12px; letter-spacing: 0.24em; text-transform: uppercase; color: #9a9aa2; }
+      #boot-loading .boot-bar { width: 180px; height: 2px; margin-top: 6px; overflow: hidden; background: rgba(245, 245, 245, 0.14); }
+      #boot-loading .boot-bar::after { content: ''; display: block; width: 40%; height: 100%; background: #ff5a1f; animation: boot-slide 1.1s ease-in-out infinite; }
+      @keyframes boot-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(360%); } }
+    </style>
   </head>
   <body>
+    <div id="boot-loading" role="status" aria-live="polite">
+      <div class="boot-title">NEON<span>APEX</span></div>
+      <div class="boot-sub">Memuat model mobil… · lintasan…</div>
+      <div class="boot-bar"></div>
+    </div>
+
     <canvas id="game"></canvas>
 
-    <div id="hud">
+    <div id="hud" class="menu-open">
       <div id="nitro-fx"></div>
       <div class="top-left">
         <div class="meta-panel">
