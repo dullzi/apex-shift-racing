@@ -941,3 +941,200 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* --- reordered pre-race flow: garage 3D preview + difficulty step --- */
+.cars-layout {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.garage-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.car-preview-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 240px;
+  border-radius: 18px;
+  border: 1px solid rgba(120, 220, 255, 0.2);
+  background:
+    radial-gradient(ellipse at 50% 84%, rgba(61, 242, 255, 0.18), transparent 58%),
+    radial-gradient(ellipse at 50% 0%, rgba(255, 59, 212, 0.1), transparent 60%),
+    linear-gradient(160deg, rgba(14, 19, 36, 0.86), rgba(6, 9, 18, 0.86));
+  overflow: hidden;
+}
+
+.car-preview {
+  position: absolute;
+  inset: 0;
+}
+
+.car-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.car-preview.dragging .car-preview-canvas {
+  cursor: grabbing;
+}
+
+.car-preview-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.car-preview-loading.hidden {
+  display: none;
+}
+
+.car-preview-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  text-align: center;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.car-stats {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.diff-layout {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diff-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(120, 220, 255, 0.2);
+  background: linear-gradient(160deg, rgba(14, 19, 36, 0.86), rgba(6, 9, 18, 0.8));
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.diff-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(61, 242, 255, 0.6);
+}
+
+.diff-card.on {
+  border-color: var(--cyan);
+  box-shadow: 0 0 26px rgba(61, 242, 255, 0.28), inset 0 0 20px rgba(61, 242, 255, 0.08);
+}
+
+.diff-tier {
+  font-size: 28px;
+  font-weight: 900;
+  color: #fff;
+}
+
+.diff-en {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: var(--cyan);
+}
+
+.diff-card.tier-normal .diff-en {
+  color: var(--amber);
+}
+
+.diff-card.tier-hard .diff-en {
+  color: #ff7ee0;
+}
+
+.diff-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.diff-count {
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.diff-summary {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(120, 220, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diff-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.diff-summary b {
+  font-size: 13px;
+  color: #fff;
+}
+
+@media (max-width: 1100px) {
+  .garage-main {
+    flex-direction: column;
+  }
+
+  .car-preview-wrap {
+    min-height: 260px;
+  }
+
+  .diff-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
