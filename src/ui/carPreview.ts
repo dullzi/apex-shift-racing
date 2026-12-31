@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { getCarVisual, visualBox } from '../graphics/glbCars';
+import { getCarVisual, releaseCarById, visualBox } from '../graphics/glbCars';
 import { getAssetFraction, subscribeAssetProgress } from '../core/assetProgress';
+import { scheduleIdle } from '../core/preloadQueue';
 
 export type PreviewStatus = 'loading' | 'ready' | 'failed';
 
@@ -136,20 +137,20 @@ export class CarPreview {
     void this.prepare(id).catch(() => {});
   }
 
-  /** Preload every car one by one, yielding to the render loop between parses. */
+  /** Preload every car one by one on idle callbacks so parsing never blocks the UI. */
   preloadAll(ids: string[]) {
-    this.preloadQueue = ids.filter((id) => !this.prepared.has(id));
-    if (this.preloadTimer || !this.preloadQueue.length) return;
-    const pump = () => {
+    const queued = ids.filter((id) => !this.prepared.has(id) && !this.preparing.has(id) && !this.preloadQueue.includes(id));
+    this.preloadQueue.push(...queued);
+    if (this.preloadTimer) return;
+    this.preloadTimer = 1;
+    void scheduleIdle(() => {
       this.preloadTimer = 0;
       const next = this.preloadQueue.shift();
       if (!next) return;
-      const task = this.prepare(next).catch(() => {});
-      void task.then(() => {
-        if (this.preloadQueue.length) this.preloadTimer = window.setTimeout(pump, 180);
+      void this.prepare(next).catch(() => {}).then(() => {
+        if (this.preloadQueue.length) this.preloadAll(this.preloadQueue);
       });
-    };
-    this.preloadTimer = window.setTimeout(pump, 120);
+    }, 2);
   }
 
   setCar(id: string) {
@@ -273,6 +274,8 @@ export class CarPreview {
     this.stop();
     if (this.preloadTimer) window.clearTimeout(this.preloadTimer);
     this.preloadQueue = [];
+    for (const id of this.prepared.keys()) releaseCarById(id);
+    this.prepared.clear();
     this.resizeObserver.disconnect();
     this.renderer.dispose();
     this.envTexture.dispose();

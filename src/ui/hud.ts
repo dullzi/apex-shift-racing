@@ -449,12 +449,17 @@ export class Hud {
   }
 
   setCarLoading(loading: boolean) {
-    el('hud-car-loading').classList.toggle('hidden', !loading);
+    const node = el('hud-car-loading');
+    node.classList.toggle('hidden', !loading);
+    if (loading) node.textContent = 'Memuat model…';
   }
 
   setMapLoading(loading: boolean) {
-    el('hud-map-loading').classList.toggle('hidden', !loading);
+    const node = el('hud-map-loading');
+    node.classList.toggle('hidden', !loading);
+    if (loading) node.textContent = 'Memuat lintasan…';
   }
+
 
   setFps(fps: number) {
     this.fps.textContent = `${Math.round(fps)} FPS`;
