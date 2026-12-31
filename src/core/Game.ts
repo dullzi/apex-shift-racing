@@ -181,7 +181,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
 
@@ -198,7 +198,7 @@ export class Game {
     nightSky.mapping = THREE.EquirectangularReflectionMapping;
     this.envTexture = pmrem.fromEquirectangular(nightSky).texture;
     this.scene.environment = this.envTexture;
-    this.scene.environmentIntensity = 0.75;
+    this.scene.environmentIntensity = 0.6;
     this.scene.background = nightSky;
     pmrem.dispose();
     this.skyTexture = nightSky;
@@ -236,7 +236,7 @@ export class Game {
     });
     this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.24, 0.36, 1.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
