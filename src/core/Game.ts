@@ -38,7 +38,7 @@ import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
-import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, visualBox } from '../graphics/glbCars';
+import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, visualBox } from '../graphics/glbCars';
 import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
@@ -175,6 +175,8 @@ export class Game {
   private menuTime = 0;
   private showcaseBox = new THREE.Box3();
   private showcaseVisual: CarVisual | null = null;
+  /** Reusable player visual per car id so garage switching never re-clones or re-warms. */
+  private carVisuals = new Map<string, CarVisual>();
   private showcaseBoxT = 2;
   versus = false;
   private player2: Racer | null = null;
@@ -319,6 +321,7 @@ export class Game {
     this.applyQuality(this.qualitySetting === 'auto' ? 'high' : this.qualitySetting);
     this.applyMapAtmosphere(glbMapTheme(this.mapId));
     this.trackLoad(this.setCarId(this.carId));
+    this.trackLoad(preloadAllCars().catch(() => {}));
 
     this.spawnAiRacers();
     this.readAllTransforms(true);
@@ -452,6 +455,7 @@ export class Game {
     for (let pass = 0; pass < 6 && this.pendingLoads.size; pass++) {
       await Promise.allSettled([...this.pendingLoads]);
     }
+    if (this.menu) await Promise.allSettled([this.menu.waitForGarageReady()]);
   }
 
   private async loadRacerGlb(racer: Racer, carId: string) {
@@ -1016,14 +1020,18 @@ export class Game {
     this.recreatePlayerVehicle(id);
     this.persistLobby();
     const seq = ++this.carLoadSeq;
-    const cached = isCarCached(id);
+    const cached = isCarCached(id) || this.carVisuals.has(id);
     if (!cached) {
       this.hud.setCarLoading(true);
       this.garage.setLoading(id);
       this.menu?.setCarLoading(true);
     }
     try {
-      const visual = await getCarVisual(id);
+      let visual = this.carVisuals.get(id);
+      if (!visual) {
+        visual = await getCarVisual(id);
+        this.carVisuals.set(id, visual);
+      }
       if (seq !== this.carLoadSeq) return;
       if (visual !== this.player.visual) {
         this.scene.remove(this.player.visual.group);
@@ -1037,7 +1045,7 @@ export class Game {
       }
       this.menu?.setCarFailed(false);
       if (this.home) {
-        this.warmUpVisual(visual.group, false, true);
+        this.warmUpVisual(visual.group, false);
         this.warmUpRacers();
       }
     } catch (err) {

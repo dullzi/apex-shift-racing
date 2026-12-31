@@ -26,6 +26,9 @@ export class CarPreview {
   private preparing = new Map<string, Promise<PreparedCar>>();
   private preloadQueue: string[] = [];
   private preloadTimer = 0;
+  private preloading = false;
+  private preloadAllPromise: Promise<void> | null = null;
+  private preloadAllDone: (() => void) | null = null;
   private seq = 0;
   private yaw = -0.7;
   private spinVel = 0;
@@ -118,6 +121,7 @@ export class CarPreview {
         const bounds = visualBox(group);
         const prepared: PreparedCar = { group, offsetY: -0.01 - bounds.min.y };
         group.position.y = prepared.offsetY;
+        this.warm(group);
         this.prepared.set(id, prepared);
         this.preparing.delete(id);
         return prepared;
@@ -130,6 +134,23 @@ export class CarPreview {
     return task;
   }
 
+  /** Upload geometry, textures and shaders once so the first visible frame never hitches. */
+  private warm(group: THREE.Group) {
+    const alreadyShown = group === this.currentGroup;
+    if (!alreadyShown) this.pivot.add(group);
+    const rt = new THREE.WebGLRenderTarget(32, 24);
+    try {
+      this.renderer.setRenderTarget(rt);
+      this.renderer.render(this.scene, this.camera);
+    } catch {
+      // Warm-up is best-effort; the scene still renders on the next frame.
+    } finally {
+      this.renderer.setRenderTarget(null);
+      rt.dispose();
+      if (!alreadyShown) this.pivot.remove(group);
+    }
+  }
+
   /** Parse a car in the background so its switch becomes instant. */
   preload(id: string) {
     if (this.prepared.has(id) || this.preparing.has(id)) return;
@@ -137,19 +158,43 @@ export class CarPreview {
   }
 
   /** Preload every car one by one, yielding to the render loop between parses. */
-  preloadAll(ids: string[]) {
-    this.preloadQueue = ids.filter((id) => !this.prepared.has(id));
-    if (this.preloadTimer || !this.preloadQueue.length) return;
-    const pump = () => {
-      this.preloadTimer = 0;
-      const next = this.preloadQueue.shift();
-      if (!next) return;
-      const task = this.prepare(next).catch(() => {});
-      void task.then(() => {
-        if (this.preloadQueue.length) this.preloadTimer = window.setTimeout(pump, 180);
+  preloadAll(ids: string[]): Promise<void> {
+    const pending = ids.filter((id) => !this.prepared.has(id) && !this.preloadQueue.includes(id));
+    if (pending.length) this.preloadQueue.push(...pending);
+    if (!this.preloadQueue.length) return Promise.resolve();
+    if (!this.preloadAllPromise) {
+      let resolve!: () => void;
+      this.preloadAllPromise = new Promise<void>((r) => (resolve = r));
+      this.preloadAllDone = resolve;
+    }
+    if (!this.preloadTimer && !this.preloading) {
+      this.preloadTimer = window.setTimeout(() => this.pumpPreload(), 120);
+    }
+    return this.preloadAllPromise;
+  }
+
+  private pumpPreload() {
+    this.preloadTimer = 0;
+    const next = this.preloadQueue.shift();
+    if (!next) {
+      this.finishPreload();
+      return;
+    }
+    this.preloading = true;
+    void this.prepare(next)
+      .catch(() => {})
+      .finally(() => {
+        this.preloading = false;
+        if (this.preloadQueue.length) this.preloadTimer = window.setTimeout(() => this.pumpPreload(), 60);
+        else this.finishPreload();
       });
-    };
-    this.preloadTimer = window.setTimeout(pump, 120);
+  }
+
+  private finishPreload() {
+    if (this.preloadQueue.length || this.preloading) return;
+    this.preloadAllPromise = null;
+    this.preloadAllDone?.();
+    this.preloadAllDone = null;
   }
 
   setCar(id: string) {
@@ -164,8 +209,12 @@ export class CarPreview {
     // Jump the queue so the car the player asked for loads next.
     this.preloadQueue = this.preloadQueue.filter((q) => q !== id);
     this.preload(id);
-    this.onStatus('loading', id);
-    this.watchProgress(id);
+    // Once a car is on the turntable, keep it there while the next one resolves
+    // instead of flashing a loading overlay over the preview.
+    if (!this.currentGroup) {
+      this.onStatus('loading', id);
+      this.watchProgress(id);
+    }
     this.prepare(id)
       .then((prepared) => {
         if (seq !== this.seq) return;
@@ -174,7 +223,7 @@ export class CarPreview {
       .catch(() => {
         if (seq === this.seq) {
           this.clearProgress();
-          this.onStatus('failed', id);
+          if (!this.currentGroup) this.onStatus('failed', id);
         }
       });
   }
@@ -273,6 +322,7 @@ export class CarPreview {
     this.stop();
     if (this.preloadTimer) window.clearTimeout(this.preloadTimer);
     this.preloadQueue = [];
+    this.finishPreload();
     this.resizeObserver.disconnect();
     this.renderer.dispose();
     this.envTexture.dispose();

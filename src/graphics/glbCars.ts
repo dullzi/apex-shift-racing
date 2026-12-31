@@ -343,6 +343,11 @@ export async function getCarVisual(id: string): Promise<CarVisual> {
   return visual;
 }
 
+/** Kick off the network fetch + parse for every car in the roster. */
+export function preloadAllCars(): Promise<void> {
+  return Promise.all(CAR_CONFIGS.map((c) => preloadCar(c.id))).then(() => undefined);
+}
+
 export function isCarCached(id: string): boolean {
   return cache.has(id);
 }
