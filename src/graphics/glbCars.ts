@@ -117,6 +117,9 @@ function convertMaterial(
     phys.opacity = Math.min(phys.opacity, 0.55);
     phys.depthWrite = false;
   }
+  // Glass and translucent decals sit flush on the body; never write depth for them
+  // so they cannot z-fight the panels or each other across frames.
+  if (material.transparent && material.depthWrite) material.depthWrite = false;
   const pbr = material as THREE.MeshStandardMaterial;
   if ('envMapIntensity' in material) pbr.envMapIntensity = 1.0;
   return material;
@@ -128,6 +131,9 @@ function setupMeshes(root: THREE.Object3D, config: CarConfig) {
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // Skinned cars (SLK 55, AMG GT3, Black Series) keep bind-pose bounds that can
+    // drop the whole body at the screen edge; cars are cheap, so never cull them.
+    mesh.frustumCulled = false;
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map((m) => convertMaterial(m, mesh.name, config));
     } else if (mesh.material) {
