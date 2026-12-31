@@ -30,7 +30,7 @@ import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { RaceState } from './raceState';
 import { Input } from './input';
-import { Hud, type RaceView } from '../ui/hud';
+import { Hud, type RaceView, type RearCarInfo } from '../ui/hud';
 import { AudioEngine } from '../audio/audio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
@@ -118,10 +118,11 @@ interface Racer {
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
-  readonly world: RAPIER.World;
-  readonly track: TrackData;
-  readonly checkpoints: CheckpointSystem;
-  readonly surfaces: SurfaceRegistry;
+  world: RAPIER.World;
+  track: TrackData;
+  checkpoints: CheckpointSystem;
+  surfaces: SurfaceRegistry;
+  private trackVisuals!: THREE.Group;
   race!: RaceState;
   vehicle!: Vehicle;
   readonly racers: Racer[] = [];
@@ -138,6 +139,9 @@ export class Game {
   private menu!: MenuFlow;
   screen: MenuScreen | 'race' = 'home';
   private menuTime = 0;
+  private showcaseBox = new THREE.Box3();
+  private showcaseVisual: CarVisual | null = null;
+  private showcaseBoxT = 2;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
@@ -178,7 +182,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.info.autoReset = false;
 
@@ -195,7 +199,7 @@ export class Game {
     nightSky.mapping = THREE.EquirectangularReflectionMapping;
     this.envTexture = pmrem.fromEquirectangular(nightSky).texture;
     this.scene.environment = this.envTexture;
-    this.scene.environmentIntensity = 0.75;
+    this.scene.environmentIntensity = 0.6;
     this.scene.background = nightSky;
     pmrem.dispose();
     this.skyTexture = nightSky;
@@ -206,9 +210,10 @@ export class Game {
     this.world.timestep = FIXED_DT;
 
     this.surfaces = new SurfaceRegistry();
-    this.track = buildTrackData();
+    this.track = buildTrackData(this.mapId);
     addTrackColliders(this.world, this.track, this.surfaces);
-    this.scene.add(createTrackVisuals(this.track, this.renderer));
+    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
+    this.scene.add(this.trackVisuals);
     this.city = createCityEnvironment(this.track, this.renderer, mapTheme(this.mapId));
     this.scene.add(this.city.group);
     this.checkpoints = createCheckpoints(this.track);
@@ -233,7 +238,7 @@ export class Game {
     });
     this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.4, 0.5, 0.85);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth * 0.6, window.innerHeight * 0.6), 0.24, 0.36, 1.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -591,6 +596,7 @@ export class Game {
     if (!cached) {
       this.hud.setCarLoading(true);
       this.garage.setLoading(id);
+      this.menu?.setCarLoading(true);
     }
     try {
       const visual = await getCarVisual(id);
@@ -602,31 +608,84 @@ export class Game {
         // GLB PBR materials need the sky environment to pick up reflections.
         this.scene.environment = this.envTexture;
         this.effects.reset();
+        this.showcaseVisual = null;
+        this.showcaseBoxT = 2;
       }
+      this.menu?.setCarFailed(false);
     } catch (err) {
       console.error(`Gagal memuat model mobil ${id}`, err);
-      if (seq === this.carLoadSeq) this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
+      if (seq === this.carLoadSeq) {
+        // Keep a drivable, visible fallback car on the showcase turntable.
+        if (!this.player.visual.group.parent) this.scene.add(this.player.visual.group);
+        this.player.visual.group.visible = true;
+        this.menu?.setCarFailed(true);
+        if (this.screen === 'race') this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
+      }
     } finally {
       if (seq === this.carLoadSeq) {
         this.hud.setCarLoading(false);
         this.garage.setLoading(null);
+        this.menu?.setCarLoading(false);
       }
     }
   }
 
-  /** Switch map theme (Downtown / Coastal / Mountain / Desert). Physics untouched. */
+  /** Switch track + biome (Downtown / Coastal / Mountain / Desert). */
   setMap(id: string) {
     const theme = mapTheme(id);
     if (theme.id === this.mapId) return;
     this.mapId = theme.id;
-    this.applyMapAtmosphere(theme);
-    this.scene.remove(this.city.group);
-    this.city.dispose();
-    this.city = createCityEnvironment(this.track, this.renderer, theme);
-    this.scene.add(this.city.group);
+    this.rebuildTrack(theme);
     this.refreshPauseMeta();
     this.persistLobby();
-    if (this.screen === 'race') this.hud.flashNotice(`Peta: ${theme.label}`);
+    if (this.screen === 'race') {
+      this.restartRace();
+      this.hud.flashNotice(`Trek: ${theme.label}`);
+    }
+  }
+
+  /** Rebuild the circuit geometry, colliders, city and racers for the active map. */
+  private rebuildTrack(theme: MapTheme) {
+    this.scene.remove(this.trackVisuals);
+    this.trackVisuals.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+    });
+    this.scene.remove(this.city.group);
+    this.city.dispose();
+
+    for (const r of this.racers) {
+      this.scene.remove(r.visual.group);
+      disposeCarMesh(r.visual);
+      this.world.removeRigidBody(r.vehicle.body);
+    }
+    this.racers.length = 0;
+
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = FIXED_DT;
+    this.surfaces = new SurfaceRegistry();
+    this.track = buildTrackData(this.mapId);
+    addTrackColliders(this.world, this.track, this.surfaces);
+    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
+    this.scene.add(this.trackVisuals);
+    this.applyMapAtmosphere(theme);
+    this.city = createCityEnvironment(this.track, this.renderer, theme);
+    this.scene.add(this.city.group);
+    this.checkpoints = createCheckpoints(this.track);
+    this.hud.setTrack(this.track);
+
+    const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    this.race = playerRace;
+    this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
+    this.racers.push(this.player);
+    this.vehicle = this.player.vehicle;
+    if (this.mode === 'race') this.spawnAiRacers();
+    for (const r of this.racers) r.visual.group.visible = !this.home || r.isPlayer;
+    void this.setCarId(this.carId);
+    this.effects.reset();
+    this.readAllTransforms(true);
+    this.updateStandings();
+    this.cameraRig.snap();
   }
 
   private applyMapAtmosphere(theme: MapTheme) {
@@ -748,7 +807,7 @@ ${parts[2]}   ${parts[3]}`;
     this.player.hintIndex = prog.index;
     const sm = this.track.samples[prog.index];
     const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
-    const nearShortcut = distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
+    const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
     const onTrack = Math.abs(lat) <= barrierOffsetAt(this.track, prog.s) + 3 || nearShortcut;
     if (onTrack) {
       this.outOfBoundsTime = 0;
@@ -768,19 +827,37 @@ ${parts[2]}   ${parts[3]}`;
     for (const r of this.racers) {
       if (r.isPlayer) {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
+        if (!r.visual.group.parent) this.scene.add(r.visual.group);
         r.visual.group.visible = true;
       } else {
         r.visual.group.visible = false;
       }
     }
-    const t = this.player.renderPos;
-    const a = this.menuTime * 0.28 + 0.9;
-    const radius = 5.8;
+    // Frame the showcase from the car's own bounding box so every model (GLB or
+    // procedural fallback) is always centred and fully in view.
     const cam = this.cameraRig.camera;
+    const center = new THREE.Vector3();
+    let radius = 5.8;
+    if (this.showcaseBoxT > 1 || this.showcaseVisual !== this.player.visual) {
+      this.showcaseVisual = this.player.visual;
+      this.showcaseBoxT = 0;
+      this.showcaseBox.setFromObject(this.player.visual.group);
+    } else {
+      this.showcaseBoxT += dt;
+    }
+    if (!this.showcaseBox.isEmpty()) {
+      this.showcaseBox.getCenter(center);
+      const size = this.showcaseBox.getSize(new THREE.Vector3());
+      radius = Math.max(4.4, Math.max(size.x, size.z, size.y * 1.2) * 1.05 + 1.1);
+    } else {
+      center.copy(this.player.renderPos);
+      center.y += 0.15;
+    }
+    const a = this.menuTime * 0.28 + 0.9;
     cam.up.set(0, 1, 0);
-    cam.position.set(t.x + Math.cos(a) * radius, t.y + 1.45, t.z + Math.sin(a) * radius);
-    cam.lookAt(t.x, t.y + 0.12, t.z);
-    cam.fov = 46;
+    cam.position.set(center.x + Math.cos(a) * radius, center.y + Math.max(0.9, radius * 0.26), center.z + Math.sin(a) * radius);
+    cam.lookAt(center.x, center.y, center.z);
+    cam.fov = 42;
     cam.updateProjectionMatrix();
     this.renderer.info.reset();
     this.composer.render();
@@ -791,6 +868,27 @@ ${parts[2]}   ${parts[3]}`;
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
+  }
+
+  /** Closest rival running behind the player, for the look-back HUD panel. */
+  private buildRearInfo(): RearCarInfo | null {
+    let best: Racer | null = null;
+    let bestGap = Infinity;
+    for (const r of this.racers) {
+      if (r.isPlayer) continue;
+      const gap = this.player.distance - r.distance;
+      if (gap < 0 || gap >= bestGap) continue;
+      best = r;
+      bestGap = gap;
+    }
+    if (!best) return null;
+    return {
+      name: best.name,
+      color: best.color,
+      position: this.order.indexOf(this.racers.indexOf(best)) + 1,
+      gapMeters: bestGap,
+      closing: best.vehicle.telemetry.signedSpeed - this.vehicle.telemetry.signedSpeed,
+    };
   }
 
   private buildRaceView(): RaceView {
@@ -859,7 +957,7 @@ ${parts[2]}   ${parts[3]}`;
     }
 
     this.lights.follow(this.player.renderPos);
-    this.city.update(this.player.renderPos);
+    this.city.update(this.player.renderPos, performance.now() / 1000);
     const speedNow = this.vehicle.telemetry.signedSpeed;
     const decel = dt > 1e-4 && !this.paused ? (this.player.lastFrameSpeed - speedNow) / dt : 0;
     this.player.lastFrameSpeed = speedNow;
@@ -882,7 +980,10 @@ ${parts[2]}   ${parts[3]}`;
       }
     }
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
+    this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
     this.cameraRig.update(dt, this.vehicle);
+    this.hud.setLookingBack(this.cameraRig.lookingBack);
+    this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
     const playerInput = this.input.vehicleInput();
     const impact = !this.paused && this.race.phase === 'racing' && !this.player.braking && speedNow > 4 && decel > 10

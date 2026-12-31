@@ -155,7 +155,7 @@ function buildRailRibbon(track: TrackData, side: 1 | -1, yLow: number, yHigh: nu
       const next = track.samples[(k + 1) % n];
       const nx = next.pos.x + next.right.x * (barrierOffsetAt(track, next.s) - inset) * side;
       const nz = next.pos.z + next.right.z * (barrierOffsetAt(track, next.s) - inset) * side;
-      const gap = distanceToShortcut(track, x, z) <= track.shortcut.halfWidth + 1.2 || distanceToShortcut(track, nx, nz) <= track.shortcut.halfWidth + 1.2;
+      const gap = distanceToShortcut(track, x, z) <= (track.shortcut?.halfWidth ?? -1) + 1.2 || distanceToShortcut(track, nx, nz) <= (track.shortcut?.halfWidth ?? -1) + 1.2;
       if (!gap) indices.push(i, i + 1, i + 3, i, i + 3, i + 2);
     }
   }
@@ -241,7 +241,7 @@ interface LampSite {
 export interface CityEnvironment {
   group: THREE.Group;
   /** Re-assign the small pool of real point lights to the lamps nearest the car. */
-  update(target: THREE.Vector3): void;
+  update(target: THREE.Vector3, time?: number): void;
   dispose(): void;
 }
 
@@ -291,7 +291,7 @@ export function createCityEnvironment(
       const off = barrierOffsetAt(track, s) + 0.28;
       const x = sm.pos.x + sm.right.x * side * off;
       const z = sm.pos.z + sm.right.z * side * off;
-      if (distanceToShortcut(track, x, z) < track.shortcut.halfWidth + 0.6) continue;
+      if (distanceToShortcut(track, x, z) < (track.shortcut?.halfWidth ?? -1) + 0.6) continue;
       postSites.push({ x, y: sm.pos.y, z, yaw: Math.atan2(sm.tangent.x, sm.tangent.z) });
     }
   }
@@ -328,7 +328,7 @@ export function createCityEnvironment(
     const off = barrierOffsetAt(track, s) + 0.7;
     const x = sm.pos.x + sm.right.x * outerSide * off;
     const z = sm.pos.z + sm.right.z * outerSide * off;
-    if (distanceToShortcut(track, x, z) < track.shortcut.halfWidth + 1) continue;
+    if (distanceToShortcut(track, x, z) < (track.shortcut?.halfWidth ?? -1) + 1) continue;
     chevronSites.push({ x, y: sm.pos.y + 1.65, z, lookX: x - sm.tangent.x * 10, lookZ: z - sm.tangent.z * 10 });
   }
   if (chevronSites.length) {
@@ -350,6 +350,7 @@ export function createCityEnvironment(
   for (const tex of windowTextures) tex.anisotropy = maxAniso;
   const buckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
   const farBuckets: THREE.BufferGeometry[][] = Array.from({ length: TEXTURE_COUNT }, () => []);
+  const storefronts: THREE.BufferGeometry[][] = [];
   const billboardParts: { x: number; y: number; z: number; yaw: number; color: number }[] = [];
   const neonColors = theme.billboards;
 
@@ -365,10 +366,42 @@ export function createCityEnvironment(
 
   const addBuilding = (x: number, z: number, w: number, h: number, d: number, yaw: number, faceX: number, faceZ: number, far = false) => {
     const bucket = Math.floor(Math.random() * TEXTURE_COUNT);
-    const geo = buildingGeometry(w, h, d);
-    const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, 0, z);
-    geo.applyMatrix4(m);
-    (far ? farBuckets : buckets)[bucket].push(geo);
+    const place = (geo: THREE.BufferGeometry, ox: number, oy: number, oz: number) => {
+      geo.translate(ox, oy, oz);
+      const m = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, 0, z);
+      geo.applyMatrix4(m);
+      (far ? farBuckets : buckets)[bucket].push(geo);
+    };
+    if (far) {
+      place(buildingGeometry(w, h, d), 0, 0, 0);
+    } else {
+      // Podium + stepped tower + rooftop plant gives the skyline a realistic silhouette.
+      const podiumH = Math.min(6.5, Math.max(3.6, h * 0.16));
+      place(buildingGeometry(w * 1.14, podiumH, d * 1.14), 0, 0, 0);
+      const shaftH = Math.max(6, h - podiumH);
+      place(buildingGeometry(w, shaftH, d), 0, podiumH, 0);
+      const tiers = h > 34 ? 2 : 1;
+      let topY = podiumH + shaftH;
+      for (let t = 0; t < tiers; t++) {
+        const tw = w * (0.72 - t * 0.22);
+        const td = d * (0.72 - t * 0.22);
+        const th = Math.max(3, h * (t === 0 ? 0.12 : 0.07));
+        place(buildingGeometry(tw, th, td), 0, topY, 0);
+        topY += th;
+      }
+      const plant = buildingGeometry(w * 0.26, 2.4 + Math.random() * 1.8, d * 0.22);
+      place(plant, (Math.random() - 0.5) * w * 0.2, topY, (Math.random() - 0.5) * d * 0.2);
+      if (Math.random() > 0.55) {
+        const mast = new THREE.BoxGeometry(0.18, 5 + Math.random() * 7, 0.18);
+        mast.translate(0, 2.5, 0);
+        place(mast, 0, topY + 4, 0);
+      }
+      // Ground-floor storefront band (warm shop lighting).
+      const shopH = 3.2;
+      const shopGeo = buildingGeometry(w * 1.2, shopH, d * 1.2);
+      (storefronts[bucket] ??= []).push(shopGeo);
+      place(shopGeo, 0, 0, 0);
+    }
     if (!far && Math.random() > 0.7) {
       // neon billboard on whichever wall faces the track
       const len = Math.hypot(faceX, faceZ) || 1;
@@ -449,6 +482,43 @@ export function createCityEnvironment(
     });
   }
 
+  // Warm ground-floor shopfronts on the near buildings.
+  const shopCanvas = document.createElement('canvas');
+  shopCanvas.width = 256;
+  shopCanvas.height = 64;
+  {
+    const c = shopCanvas.getContext('2d')!;
+    c.fillStyle = '#15151c';
+    c.fillRect(0, 0, 256, 64);
+    for (let i = 0; i < 8; i++) {
+      const x = i * 32;
+      c.fillStyle = i % 3 === 0 ? '#ffd28a' : i % 3 === 1 ? '#ffe9c4' : '#9fdcff';
+      c.fillRect(x + 4, 12, 24, 40);
+      c.fillStyle = 'rgba(10,10,14,0.7)';
+      c.fillRect(x + 15, 12, 2, 40);
+    }
+    c.fillStyle = '#0c0c12';
+    c.fillRect(0, 52, 256, 12);
+  }
+  const shopTex = new THREE.CanvasTexture(shopCanvas);
+  shopTex.wrapS = THREE.RepeatWrapping;
+  shopTex.wrapT = THREE.ClampToEdgeWrapping;
+  shopTex.colorSpace = THREE.SRGBColorSpace;
+  const shopMat = new THREE.MeshBasicMaterial({ map: shopTex });
+  storefronts.forEach((geos) => {
+    if (!geos?.length) return;
+    for (const g of geos) {
+      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 2);
+    }
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, shopMat);
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  });
+
   // --- Neon billboards --------------------------------------------------------
   if (billboardParts.length) {
     const billGeo = new THREE.PlaneGeometry(5.6, 2.8);
@@ -476,7 +546,7 @@ export function createCityEnvironment(
       const off = barrierOffsetAt(track, s) + 1.9;
       const x = sm.pos.x + sm.right.x * side * off;
       const z = sm.pos.z + sm.right.z * side * off;
-      if (distanceToShortcut(track, x, z) < track.shortcut.halfWidth + 2) continue;
+      if (distanceToShortcut(track, x, z) < (track.shortcut?.halfWidth ?? -1) + 2) continue;
       // arm points back toward the road
       const dx = -sm.right.x * side;
       const dz = -sm.right.z * side;
@@ -536,7 +606,7 @@ export function createCityEnvironment(
         const off = barrierOffsetAt(track, s) + 13 + Math.random() * 34;
         const x = sm.pos.x + sm.right.x * side * off;
         const z = sm.pos.z + sm.right.z * side * off;
-        if (distanceToShortcut(track, x, z) < track.shortcut.halfWidth + 9) continue;
+        if (distanceToShortcut(track, x, z) < (track.shortcut?.halfWidth ?? -1) + 9) continue;
         sites.push({ x, y: sm.pos.y, z, yaw: Math.random() * Math.PI * 2, scale: 0.8 + Math.random() * 0.55 });
       }
     }
@@ -617,9 +687,215 @@ export function createCityEnvironment(
     group.add(bridge);
   }
 
+  // --- Biome terrain & scenery per map ----------------------------------------
+  let waterTex: THREE.CanvasTexture | null = null;
+  const center = new THREE.Vector3((track.bounds.minX + track.bounds.maxX) / 2, 0, (track.bounds.minZ + track.bounds.maxZ) / 2);
+  const halfSpan = Math.max(track.bounds.maxX - track.bounds.minX, track.bounds.maxZ - track.bounds.minZ) / 2;
+  const scatter = (count: number, minR: number, maxR: number, clearR: number) => {
+    const out: { x: number; z: number; r: number }[] = [];
+    for (let i = 0; i < count * 4 && out.length < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = halfSpan + minR + Math.random() * (maxR - minR);
+      const x = center.x + Math.cos(ang) * dist;
+      const z = center.z + Math.sin(ang) * dist;
+      if (!clearOfTrack(x, z, clearR)) continue;
+      out.push({ x, z, r: Math.random() });
+    }
+    return out;
+  };
+
+  if (theme.id === 'desert') {
+    // Sand dunes: flattened hemispherical mounds rising far outside the barriers.
+    const duneMat = new THREE.MeshStandardMaterial({ color: 0x8a6236, roughness: 1, metalness: 0 });
+    const duneGeo = new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    const dunes = scatter(42, 20, 340, 45);
+    const duneMesh = new THREE.InstancedMesh(duneGeo, duneMat, dunes.length);
+    dunes.forEach((d, i) => {
+      const rx = 26 + d.r * 42;
+      dummy.position.set(d.x, -0.05, d.z);
+      dummy.rotation.set(0, d.r * Math.PI * 2, 0);
+      dummy.scale.set(rx, 4 + d.r * 9, rx * (0.7 + d.r * 0.6));
+      dummy.updateMatrix();
+      duneMesh.setMatrixAt(i, dummy.matrix);
+    });
+    duneMesh.instanceMatrix.needsUpdate = true;
+    duneMesh.receiveShadow = true;
+    group.add(duneMesh);
+
+    // Rocky mesas and buttes on the horizon.
+    const mesaMat = new THREE.MeshStandardMaterial({ color: 0x5a3a2a, roughness: 0.95, metalness: 0.02 });
+    const capMat2 = new THREE.MeshStandardMaterial({ color: 0x7a4a30, roughness: 0.9 });
+    const mesas = scatter(13, 80, 420, 60);
+    mesas.forEach((m) => {
+      const rad = 16 + m.r * 26;
+      const hgt = 22 + m.r * 34;
+      const mesa = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.72, rad, hgt, 7, 1), mesaMat);
+      mesa.position.set(m.x, hgt / 2 - 2, m.z);
+      mesa.rotation.y = m.r * 6;
+      group.add(mesa);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.5, rad * 0.74, 3, 7, 1), capMat2);
+      cap.position.set(m.x, hgt - 0.5, m.z);
+      group.add(cap);
+    });
+
+    // Cacti (instanced trunk + arms) and scattered boulders.
+    const cacti = scatter(60, 6, 150, 11);
+    const cactusMat = new THREE.MeshLambertMaterial({ color: 0x2f5a3a });
+    const trunkGeo = new THREE.CylinderGeometry(0.34, 0.42, 3.6, 7);
+    trunkGeo.translate(0, 1.8, 0);
+    const armGeo = new THREE.CylinderGeometry(0.2, 0.24, 1.5, 6);
+    armGeo.translate(0, 0.75, 0);
+    const armGeoH = armGeo.clone();
+    armGeoH.rotateZ(Math.PI / 2);
+    const cactus = new THREE.InstancedMesh(trunkGeo, cactusMat, cacti.length);
+    const armA = new THREE.InstancedMesh(armGeo, cactusMat, cacti.length);
+    const armB = new THREE.InstancedMesh(armGeo, cactusMat, cacti.length);
+    const armC = new THREE.InstancedMesh(armGeoH, cactusMat, cacti.length);
+    const armD = new THREE.InstancedMesh(armGeoH, cactusMat, cacti.length);
+    cacti.forEach((c, i) => {
+      const sc = 0.8 + c.r * 0.7;
+      dummy.position.set(c.x, 0, c.z);
+      dummy.rotation.set(0, c.r * 6.28, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      cactus.setMatrixAt(i, dummy.matrix);
+      const rot = c.r * 6.28;
+      const cx = Math.cos(rot);
+      const cz = Math.sin(rot);
+      dummy.position.set(c.x + cx * 0.55 * sc, 1.45 * sc, c.z + cz * 0.55 * sc);
+      dummy.rotation.set(0, rot, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      armA.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(c.x - cx * 0.55 * sc, 1.05 * sc, c.z - cz * 0.55 * sc);
+      dummy.updateMatrix();
+      armB.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(c.x + cx * 0.78 * sc, 1.45 * sc, c.z + cz * 0.78 * sc);
+      dummy.rotation.set(0, rot, 0);
+      dummy.updateMatrix();
+      armC.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(c.x - cx * 0.78 * sc, 1.05 * sc, c.z - cz * 0.78 * sc);
+      dummy.updateMatrix();
+      armD.setMatrixAt(i, dummy.matrix);
+    });
+    for (const m of [cactus, armA, armB, armC, armD]) {
+      m.instanceMatrix.needsUpdate = true;
+      group.add(m);
+    }
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0x4e3a2a });
+    const rocks = scatter(70, 4, 120, 9);
+    const rockMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), rockMat, rocks.length);
+    rocks.forEach((r, i) => {
+      dummy.position.set(r.x, 0.2, r.z);
+      dummy.rotation.set(r.r * 3, r.r * 6, 0);
+      dummy.scale.set(0.7 + r.r * 1.8, 0.4 + r.r * 0.9, 0.7 + r.r * 1.4);
+      dummy.updateMatrix();
+      rockMesh.setMatrixAt(i, dummy.matrix);
+    });
+    rockMesh.instanceMatrix.needsUpdate = true;
+    group.add(rockMesh);
+  } else if (theme.id === 'mountain') {
+    // Snow-dusted peaks ringing the pass.
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x39424c, roughness: 0.95, metalness: 0.03 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xdbe6f2, roughness: 0.7, emissive: 0x1a2434, emissiveIntensity: 0.5 });
+    const peaks = scatter(26, 120, 460, 90);
+    peaks.forEach((pk) => {
+      const rad = 55 + pk.r * 75;
+      const hgt = 90 + pk.r * 150;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 7), rockMat);
+      peak.position.set(pk.x, hgt / 2 - 4, pk.z);
+      peak.rotation.y = pk.r * 6;
+      group.add(peak);
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.34, hgt * 0.34, 7), snowMat);
+      snow.position.set(pk.x, hgt - 4 - hgt * 0.17 + 0.6, pk.z);
+      snow.rotation.y = pk.r * 6;
+      group.add(snow);
+    });
+    // Rocky cliff outcrops closer to the road.
+    const outcropMat = new THREE.MeshLambertMaterial({ color: 0x2c343a });
+    const outcrops = scatter(54, 8, 130, 16);
+    const outcropMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), outcropMat, outcrops.length);
+    outcrops.forEach((o, i) => {
+      dummy.position.set(o.x, 0.4, o.z);
+      dummy.rotation.set(o.r, o.r * 7, o.r * 2);
+      dummy.scale.set(1.2 + o.r * 2.4, 1.0 + o.r * 3.6, 1.1 + o.r * 2.0);
+      dummy.updateMatrix();
+      outcropMesh.setMatrixAt(i, dummy.matrix);
+    });
+    outcropMesh.instanceMatrix.needsUpdate = true;
+    group.add(outcropMesh);
+  } else if (theme.id === 'coastal') {
+    // Sea with a scrolling wave texture, a sandy beach apron, and shore rocks.
+    const wc = document.createElement('canvas');
+    wc.width = 256;
+    wc.height = 256;
+    {
+      const c = wc.getContext('2d')!;
+      c.fillStyle = '#0a2233';
+      c.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 70; i++) {
+        const y = Math.random() * 256;
+        const x = Math.random() * 256;
+        const len = 30 + Math.random() * 90;
+        c.strokeStyle = `rgba(${120 + Math.random() * 60},${190 + Math.random() * 40},${220 + Math.random() * 30},${0.06 + Math.random() * 0.16})`;
+        c.lineWidth = 1 + Math.random() * 2;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + len / 2, y + (Math.random() - 0.5) * 10, x + len, y);
+        c.stroke();
+      }
+    }
+    waterTex = new THREE.CanvasTexture(wc);
+    waterTex.wrapS = THREE.RepeatWrapping;
+    waterTex.wrapT = THREE.RepeatWrapping;
+    waterTex.repeat.set(26, 26);
+    waterTex.colorSpace = THREE.SRGBColorSpace;
+    const sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(2600, 2600),
+      new THREE.MeshStandardMaterial({
+        map: waterTex,
+        color: 0x86c6e6,
+        roughness: 0.18,
+        metalness: 0.45,
+        envMapIntensity: 1.3,
+      }),
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(center.x, -0.045, center.z);
+    group.add(sea);
+
+    // Sand island apron beneath the circuit.
+    const sand = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 48),
+      new THREE.MeshStandardMaterial({ color: 0x7d6a48, roughness: 1, metalness: 0 }),
+    );
+    sand.rotation.x = -Math.PI / 2;
+    sand.scale.set(halfSpan + 130, halfSpan * 0.92 + 130, 1);
+    sand.position.set(center.x, -0.03, center.z);
+    group.add(sand);
+
+    // Shoreline rocks and a small wooden pier.
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0x3b3c38 });
+    const rocks = scatter(46, 18, 190, 14);
+    const rockMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), rockMat, rocks.length);
+    rocks.forEach((r, i) => {
+      dummy.position.set(r.x, 0.25, r.z);
+      dummy.rotation.set(r.r * 2, r.r * 5, 0);
+      dummy.scale.set(1 + r.r * 2.2, 0.6 + r.r * 1.2, 0.9 + r.r * 1.8);
+      dummy.updateMatrix();
+      rockMesh.setMatrixAt(i, dummy.matrix);
+    });
+    rockMesh.instanceMatrix.needsUpdate = true;
+    group.add(rockMesh);
+  }
+
   return {
     group,
-    update(target: THREE.Vector3) {
+    update(target: THREE.Vector3, time = 0) {
+      if (waterTex) {
+        waterTex.offset.x = (time * 0.012) % 1;
+        waterTex.offset.y = (time * 0.008) % 1;
+      }
       const nearest = lampHeads
         .map((p, i) => ({ i, d: (p.x - target.x) * (p.x - target.x) + (p.z - target.z) * (p.z - target.z) }))
         .sort((u, v) => u.d - v.d)

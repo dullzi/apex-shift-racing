@@ -19,6 +19,16 @@
   display: none;
 }
 
+#menu-root,
+#menu-root * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+#menu-root *::-webkit-scrollbar {
+  display: none;
+}
+
 #menu-root::before {
   content: '';
   position: absolute;
@@ -34,7 +44,8 @@
   inset: 0;
   display: none;
   pointer-events: auto;
-  padding: 42px 56px;
+  padding: 36px 56px 26px;
+  overflow: hidden;
 }
 
 .menu-screen.active {
@@ -203,6 +214,7 @@
 
 .menu-head {
   display: flex;
+  flex: none;
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
@@ -228,18 +240,26 @@
 
 .cars-layout {
   position: relative;
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
-  padding-bottom: 6px;
+  padding-top: 14px;
+  padding-bottom: 4px;
+  overflow: hidden;
 }
 
 .car-stats {
   width: 320px;
-  margin-top: 20px;
+  flex: none;
+  margin-top: 0;
+}
+
+.cars-bottom {
+  flex: none;
+  min-width: 0;
 }
 
 .cs-top {
@@ -350,20 +370,20 @@
 }
 
 .car-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 8px;
-  overflow-x: auto;
-  padding: 4px 2px 6px;
-  scrollbar-width: thin;
+  padding: 4px 0 2px;
+  overflow: hidden;
 }
 
 .car-card {
-  flex: 0 0 150px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 11px 12px 10px;
+  gap: 3px;
+  padding: 9px 9px 8px;
   border-radius: 13px;
   border: 1px solid rgba(120, 220, 255, 0.18);
   background: linear-gradient(160deg, rgba(14, 19, 36, 0.86), rgba(6, 9, 18, 0.8));
@@ -387,7 +407,7 @@
 }
 
 .cc-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
@@ -396,7 +416,7 @@
 }
 
 .cc-model {
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -409,9 +429,9 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   align-items: end;
-  height: 28px;
+  height: 24px;
   width: 100%;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .cc-mini span {
@@ -480,28 +500,41 @@
   border-bottom: 2px solid var(--ta);
 }
 
-.tc-thumb-road {
+.tc-map {
   position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: 0;
-  height: 64px;
-  background: linear-gradient(180deg, rgba(20, 24, 34, 0.9), rgba(8, 10, 16, 0.95));
-  clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.tc-thumb-road::after {
+.tc-thumb::before {
   content: '';
   position: absolute;
-  left: 49.5%;
-  top: 4px;
-  bottom: 0;
-  width: 2px;
-  background: repeating-linear-gradient(180deg, var(--tb) 0 12px, transparent 12px 24px);
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(4, 6, 12, 0.05) 0%, rgba(4, 6, 12, 0.42) 70%, rgba(4, 6, 12, 0.8) 100%);
+  pointer-events: none;
+}
+
+.tc-length {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #dff6ff;
+  background: rgba(8, 12, 22, 0.62);
+  border: 1px solid rgba(140, 220, 255, 0.25);
 }
 
 .tc-best {
   position: absolute;
+  z-index: 2;
   top: 10px;
   left: 12px;
   padding: 3px 8px;
@@ -628,9 +661,25 @@
   gap: 10px;
 }
 
+@media (max-width: 1500px) {
+  .car-stats {
+    width: 290px;
+  }
+
+  .cc-model {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .car-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .menu-screen {
-    padding: 28px 30px;
+    padding: 26px 30px 20px;
   }
 
   .menu-home-right {
@@ -642,9 +691,45 @@
   .car-stats {
     width: 270px;
   }
+}
+
+@media (max-height: 760px) {
+  .menu-screen {
+    padding-top: 22px;
+    padding-bottom: 18px;
+  }
+
+  .cars-layout {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .car-stats {
+    padding: 12px 14px;
+  }
+
+  .cs-name {
+    font-size: 22px;
+    margin-top: 4px;
+  }
+
+  .cs-stats {
+    margin-top: 8px;
+    gap: 5px;
+  }
+
+  .cs-foot {
+    margin-top: 8px;
+    padding-top: 6px;
+  }
 
   .car-card {
-    flex-basis: 132px;
+    padding: 7px 8px 6px;
+  }
+
+  .cc-mini {
+    height: 18px;
+    margin-top: 2px;
   }
 }
 
@@ -663,28 +748,114 @@
 }
 
 .setup-layout {
-  margin-top: 26px;
+  margin-top: 22px;
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(320px, 560px);
-  gap: 18px;
-  align-items: start;
+  grid-template-columns: minmax(260px, 340px) minmax(260px, 340px);
+  gap: 14px;
+  align-items: stretch;
+  width: min(694px, 100%);
 }
 
 .setup-summary {
-  padding: 20px 22px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.setup-summary .lc-car,
+.setup-track .lc-track {
+  font-size: 22px;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.setup-summary .lc-sub,
+.setup-track .lc-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.setup-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.setup-stats {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+}
+
+.setup-stats .cs-stat {
+  grid-template-columns: 1fr;
   gap: 4px;
 }
 
+.setup-stats .cs-label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.setup-stats .cs-bar {
+  height: 6px;
+}
+
+.setup-stats .cs-val {
+  display: none;
+}
+
+.setup-track {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+}
+
+.setup-track-thumb {
+  position: relative;
+  height: 84px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 112%, var(--ta, #3df2ff) 0%, transparent 55%),
+    linear-gradient(180deg, var(--bg, #0a0d1c) 0%, var(--fg, #2b2438) 100%);
+}
+
+.setup-track-thumb .tc-thumb-road {
+  left: 22%;
+  right: 22%;
+  height: 52px;
+}
+
+.setup-track-thumb .tc-thumb-road::after {
+  background: repeating-linear-gradient(180deg, var(--tb, #ff3bd4) 0 9px, transparent 9px 18px);
+}
+
 .setup-card {
+  grid-column: 1 / -1;
   margin-top: 0;
   width: 100%;
-  padding: 20px 22px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .setup-card .mode-row {
-  min-height: 36px;
+  min-height: 34px;
+}
+
+.setup-card .settings-note {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(120, 220, 255, 0.1);
 }
 
 .setup-actions {
@@ -738,9 +909,16 @@
   color: var(--cyan);
 }
 
+@media (max-width: 1280px) {
+  .setup-layout {
+    grid-template-columns: minmax(230px, 320px) minmax(230px, 320px);
+  }
+}
+
 @media (max-width: 1100px) {
   .setup-layout {
     grid-template-columns: 1fr;
+    width: 100%;
   }
 
   .controls-grid {

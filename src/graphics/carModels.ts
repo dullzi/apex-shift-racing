@@ -278,8 +278,8 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
     normalMap: tiled(src.panelNormal, 5, 8),
     normalScale: new THREE.Vector2(0.35, 0.35),
     clearcoat: 1,
-    clearcoatRoughness: 0.035,
-    envMapIntensity: 1.15,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 0.85,
     side: THREE.DoubleSide,
   });
   const mats: SharedMats = {
@@ -294,9 +294,9 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
     glass: new THREE.MeshPhysicalMaterial({
       color: 0x04070d,
       metalness: 0.9,
-      roughness: 0.06,
+      roughness: 0.1,
       clearcoat: 1,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.0,
       transparent: true,
       opacity: 0.9,
     }),
@@ -308,8 +308,8 @@ function makeMats(paintColor: number): { paint: THREE.MeshPhysicalMaterial; mats
       normalScale: new THREE.Vector2(0.18, 0.18),
     }),
     neon: new THREE.MeshStandardMaterial({ color: 0x0a1420, emissive: 0x4a8cff, emissiveIntensity: 1.3, roughness: 0.4 }),
-    headLight: new THREE.MeshStandardMaterial({ color: 0x0a2024, emissive: 0xa8f0ff, emissiveIntensity: 3.6, roughness: 0.2 }),
-    brakeLight: new THREE.MeshStandardMaterial({ color: 0x2a0208, emissive: 0xff1f3c, emissiveIntensity: 1.4, roughness: 0.3 }),
+    headLight: new THREE.MeshStandardMaterial({ color: 0x0a2024, emissive: 0xa8f0ff, emissiveIntensity: 1.9, roughness: 0.2 }),
+    brakeLight: new THREE.MeshStandardMaterial({ color: 0x2a0208, emissive: 0xff1f3c, emissiveIntensity: 1.1, roughness: 0.3 }),
   };
   return { paint, mats };
 }

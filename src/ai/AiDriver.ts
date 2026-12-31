@@ -288,6 +288,7 @@ export class AiDriver {
   }
 
   private buildShortcutPath() {
+    if (!this.track.shortcut) return;
     const pts = this.track.shortcut.curve.getSpacedPoints(80);
     const points = pts.map((p) => ({ x: p.x, z: p.z }));
     let len = 0;
@@ -362,6 +363,7 @@ export class AiDriver {
     }
 
     if (
+      track.shortcut &&
       this.styleTuning.shortcutChance > 0 &&
       !race.finished &&
       prog.s >= track.shortcut.entryS - 34 &&
@@ -372,7 +374,7 @@ export class AiDriver {
       this.shortcutTake = this.rng() < this.styleTuning.shortcutChance;
     }
     const trafficNear = others.some((o) => Math.hypot(o.x - pos.x, o.z - pos.z) < 18);
-    if (this.shortcutTake && !trafficNear && prog.s >= track.shortcut.entryS - 16 && prog.s <= track.shortcut.entryS + 6) {
+    if (track.shortcut && this.shortcutTake && !trafficNear && prog.s >= track.shortcut.entryS - 16 && prog.s <= track.shortcut.entryS + 6) {
       this.shortcutTake = false;
       this.shortcutActive = true;
       this.shortcutIndex = this.nearestShortcutIndex(pos.x, pos.z);
