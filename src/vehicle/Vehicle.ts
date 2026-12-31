@@ -48,6 +48,9 @@ interface Quat {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Hard vertical-speed caps so a road-mesh seam or kerb can never launch the car off the track. */
+const MAX_RISE_SPEED = 4;
+const MAX_FALL_SPEED = 40;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const moveTowards = (current: number, target: number, maxDelta: number) => {
   const delta = target - current;
@@ -203,7 +206,9 @@ export class Vehicle {
     const c = this.config;
     const body = this.body;
     const q = body.rotation();
-    const linvel = body.linvel();
+    const rawVel = body.linvel();
+    const linvel = { x: rawVel.x, y: clamp(rawVel.y, -MAX_FALL_SPEED, MAX_RISE_SPEED), z: rawVel.z };
+    if (linvel.y !== rawVel.y) body.setLinvel(linvel, true);
 
     const forward = rotateByQuat({ x: 0, y: 0, z: 1 }, q);
     const right = rotateByQuat({ x: 1, y: 0, z: 0 }, q);

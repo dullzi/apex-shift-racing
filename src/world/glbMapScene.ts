@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GlbMapDef } from './glbMaps';
+import type { GlbRoadSurface } from './glbRoad';
 
 const loader = new GLTFLoader();
 
@@ -14,9 +15,37 @@ interface AmbientAnim {
 export interface LoadedGlbMap {
   id: string;
   group: THREE.Group;
+  /** World-space triangulation of the drivable road, when the map's road meshes were found. */
+  road: GlbRoadSurface | null;
   update(dt: number, elapsed: number, target?: THREE.Vector3): void;
   dispose(): void;
   stats: { instances: number; meshesCollapsed: number; lights: number };
+}
+
+function extractRoadMesh(root: THREE.Object3D, pattern: RegExp): GlbRoadSurface | null {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !pattern.test(mesh.name || '')) return;
+    const geo = mesh.geometry;
+    if (!geo || !geo.getAttribute('position')) return;
+    const pos = geo.getAttribute('position');
+    const base = positions.length / 3;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      positions.push(v.x, v.y, v.z);
+    }
+    const idx = geo.getIndex();
+    if (idx) {
+      for (let i = 0; i < idx.count; i++) indices.push(base + idx.getX(i));
+    } else {
+      for (let i = 0; i < pos.count; i++) indices.push(base + i);
+    }
+  });
+  if (!indices.length) return null;
+  return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
 function disposeObject(root: THREE.Object3D) {
@@ -176,6 +205,8 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
   if (Array.isArray(cfg.ambient?.spin)) {
     for (const s of cfg.ambient.spin) if (typeof s === 'string') animatedPrefixes.push(s);
   }
+  // Extract the road triangulation before instance collapsing renames/merges mesh nodes.
+  const road = extractRoadMesh(root, def.roadPattern);
   const collapsed = collapseInstances(root, animatedPrefixes);
   group.add(root);
 
@@ -211,6 +242,7 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
   return {
     id: def.id,
     group,
+    road,
     stats: { instances: collapsed.instances, meshesCollapsed: collapsed.meshesCollapsed, lights: pool.length },
     update(dt: number, _elapsed: number, target?: THREE.Vector3) {
       time += dt;
