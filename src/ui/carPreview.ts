@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { getCarVisual } from '../graphics/glbCars';
+import { getCarVisual, visualBox } from '../graphics/glbCars';
 
 export type PreviewStatus = 'loading' | 'ready' | 'failed';
+
+interface PreparedCar {
+  group: THREE.Group;
+  /** Height correction that rests the model on the showroom platform. */
+  offsetY: number;
+}
 
 /** Small self-contained showroom scene for the pre-race garage. */
 export class CarPreview {
@@ -14,6 +20,11 @@ export class CarPreview {
   private envTexture: THREE.Texture;
   private currentGroup: THREE.Group | null = null;
   private currentId = '';
+  /** One prepared preview group per car; switching never re-clones or re-uploads. */
+  private prepared = new Map<string, PreparedCar>();
+  private preparing = new Map<string, Promise<PreparedCar>>();
+  private preloadQueue: string[] = [];
+  private preloadTimer = 0;
   private seq = 0;
   private yaw = -0.7;
   private spinVel = 0;
@@ -83,33 +94,92 @@ export class CarPreview {
     host.addEventListener('pointercancel', (e) => this.onPointerUp(e));
   }
 
+  private prepare(id: string): Promise<PreparedCar> {
+    const ready = this.prepared.get(id);
+    if (ready) return Promise.resolve(ready);
+    const inflight = this.preparing.get(id);
+    if (inflight) return inflight;
+    const task = getCarVisual(id)
+      .then((visual) => {
+        const group = visual.group;
+        // Drop the gameplay lights baked into the car group; the showroom has its own.
+        const lights: THREE.Object3D[] = [];
+        group.traverse((o) => {
+          if ((o as THREE.Light).isLight) lights.push(o);
+          if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false;
+        });
+        for (const l of lights) l.parent?.remove(l);
+        group.position.set(0, 0, 0);
+        group.rotation.set(0, 0, 0);
+        // Rest the model on the platform instead of sinking its origin into the disc.
+        const bounds = visualBox(group);
+        const prepared: PreparedCar = { group, offsetY: -0.01 - bounds.min.y };
+        group.position.y = prepared.offsetY;
+        this.prepared.set(id, prepared);
+        this.preparing.delete(id);
+        return prepared;
+      })
+      .catch((err) => {
+        this.preparing.delete(id);
+        throw err;
+      });
+    this.preparing.set(id, task);
+    return task;
+  }
+
+  /** Parse a car in the background so its switch becomes instant. */
+  preload(id: string) {
+    if (this.prepared.has(id) || this.preparing.has(id)) return;
+    void this.prepare(id).catch(() => {});
+  }
+
+  /** Preload every car one by one, yielding to the render loop between parses. */
+  preloadAll(ids: string[]) {
+    this.preloadQueue = ids.filter((id) => !this.prepared.has(id));
+    if (this.preloadTimer || !this.preloadQueue.length) return;
+    const pump = () => {
+      this.preloadTimer = 0;
+      const next = this.preloadQueue.shift();
+      if (!next) return;
+      const task = this.prepare(next).catch(() => {});
+      void task.then(() => {
+        if (this.preloadQueue.length) this.preloadTimer = window.setTimeout(pump, 180);
+      });
+    };
+    this.preloadTimer = window.setTimeout(pump, 120);
+  }
+
   setCar(id: string) {
     if (id === this.currentId) return;
     this.currentId = id;
     const seq = ++this.seq;
+    const ready = this.prepared.get(id);
+    if (ready) {
+      this.show(id, ready);
+      return;
+    }
+    // Jump the queue so the car the player asked for loads next.
+    this.preloadQueue = this.preloadQueue.filter((q) => q !== id);
+    this.preload(id);
     this.onStatus('loading', id);
-    getCarVisual(id)
-      .then((visual) => {
+    this.prepare(id)
+      .then((prepared) => {
         if (seq !== this.seq) return;
-        if (this.currentGroup) this.pivot.remove(this.currentGroup);
-        // Drop the gameplay lights baked into the car group; the showroom has its own.
-        const lights: THREE.Object3D[] = [];
-        visual.group.traverse((o) => {
-          if ((o as THREE.Light).isLight) lights.push(o);
-        });
-        for (const l of lights) l.parent?.remove(l);
-        visual.group.position.set(0, 0, 0);
-        visual.group.rotation.set(0, 0, 0);
-        // Rest the model on the platform instead of sinking its origin into the disc.
-        const bounds = new THREE.Box3().setFromObject(visual.group);
-        visual.group.position.y = -0.01 - bounds.min.y;
-        this.currentGroup = visual.group;
-        this.pivot.add(visual.group);
-        this.onStatus('ready', id);
+        this.show(id, prepared);
       })
       .catch(() => {
         if (seq === this.seq) this.onStatus('failed', id);
       });
+  }
+
+  private show(id: string, prepared: PreparedCar) {
+    if (this.currentGroup) this.pivot.remove(this.currentGroup);
+    prepared.group.position.set(0, prepared.offsetY, 0);
+    prepared.group.rotation.set(0, 0, 0);
+    prepared.group.visible = true;
+    this.currentGroup = prepared.group;
+    this.pivot.add(prepared.group);
+    this.onStatus('ready', id);
   }
 
   private onPointerDown(e: PointerEvent) {
@@ -177,6 +247,8 @@ export class CarPreview {
 
   dispose() {
     this.stop();
+    if (this.preloadTimer) window.clearTimeout(this.preloadTimer);
+    this.preloadQueue = [];
     this.resizeObserver.disconnect();
     this.renderer.dispose();
     this.envTexture.dispose();
