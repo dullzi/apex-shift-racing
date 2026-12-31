@@ -228,6 +228,7 @@ export class Hud {
   private lastPos = '';
   private lastResKey = '';
   private resultsShown = false;
+  private resultsSuppressed = false;
   private noticeTimer = 0;
 
   constructor(track: TrackData) {
@@ -268,7 +269,16 @@ export class Hud {
     this.resNote.classList.toggle('hidden', !text);
   }
 
+  setResultsSuppressed(suppressed: boolean) {
+    this.resultsSuppressed = suppressed;
+    if (suppressed) {
+      this.resultsShown = false;
+      this.results.classList.add('hidden');
+    }
+  }
+
   hideResults() {
+    this.resultsSuppressed = false;
     this.resultsShown = false;
     this.lastResKey = '';
     this.results.classList.add('hidden');
@@ -339,10 +349,10 @@ export class Hud {
 
   private renderResults(race: RaceState, view: RaceView) {
     const isRace = view.mode === 'race';
-    if (race.finished && !this.resultsShown) {
+    if (race.finished && !this.resultsShown && !this.resultsSuppressed) {
       this.resultsShown = true;
       this.results.classList.remove('hidden');
-    } else if (!race.finished && this.resultsShown) {
+    } else if ((!race.finished || this.resultsSuppressed) && this.resultsShown) {
       this.resultsShown = false;
       this.results.classList.add('hidden');
     }

@@ -38,6 +38,7 @@ import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
 import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
 import { GarageUI } from '../ui/garage';
+import { CelebrationFx } from '../ui/celebration';
 import { MenuFlow, saveBestLap, type LobbyState, type MenuScreen } from '../ui/menuFlow';
 import { vehicleConfigForCar } from '../game/carPerformance';
 
@@ -149,6 +150,9 @@ export class Game {
   private player2: Racer | null = null;
   private cameraRig2: CameraRig | null = null;
   private versusDone = false;
+  private celebration: { t: number; duration: number; kind: 'solo-win' | 'solo-lose' | 'versus'; winner: Racer; versusWinner: 1 | 2; position: number } | null = null;
+  private celebrationDone = false;
+  private celebrationFx: CelebrationFx | null = null;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
   readonly input = new Input();
@@ -285,6 +289,18 @@ export class Game {
       onUiClick: () => this.audio.uiClick(),
     });
     document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.celebration) return;
+        if (e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.endCelebration();
+        }
+      },
+      true,
+    );
     document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
     document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
     this.enterMenu('home');
@@ -562,7 +578,89 @@ export class Game {
     this.cameraRig.resize(window.innerWidth / 2 / window.innerHeight);
   }
 
+  private startCelebration(kind: 'solo-win' | 'solo-lose' | 'versus', winner: Racer, versusWinner: 1 | 2 = 1, position = 1) {
+    if (this.celebration) return;
+    this.celebrationDone = true;
+    const duration = kind === 'solo-lose' ? 2.8 : 5;
+    this.celebration = { t: 0, duration, kind, winner, versusWinner, position };
+    const set = (id: string, text: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    if (kind === 'versus') {
+      set('cel-kicker', '1 VS 1 · FINISH');
+      set('cel-title', `P${versusWinner} WINS`);
+      set('cel-sub', `${winner.name} · MENANG`);
+    } else if (kind === 'solo-win') {
+      set('cel-kicker', 'FINISH');
+      set('cel-title', 'JUARA 1');
+      set('cel-sub', `${winner.name} · FINISH`);
+    } else {
+      set('cel-kicker', 'FINISH');
+      set('cel-title', `POSISI ${position}`);
+      set('cel-sub', `${winner.name} · SELESAI`);
+    }
+    const banner = document.querySelector<HTMLElement>('.celebration-banner');
+    if (banner) {
+      banner.style.animation = 'none';
+      void banner.offsetWidth;
+      banner.style.animation = '';
+    }
+    document.getElementById('celebration')?.classList.remove('hidden');
+    document.getElementById('hud')?.classList.add('cel-on');
+    document.getElementById('versus-hud')?.classList.add('cel-on');
+    this.hud.setResultsSuppressed(true);
+    if (!this.celebrationFx) {
+      const canvas = document.getElementById('celebration-canvas') as HTMLCanvasElement | null;
+      if (canvas) this.celebrationFx = new CelebrationFx(canvas);
+    }
+    this.celebrationFx?.start(kind !== 'solo-lose');
+  }
+
+  private endCelebration(showResults = true) {
+    if (!this.celebration) return;
+    const c = this.celebration;
+    this.celebration = null;
+    this.celebrationFx?.stop();
+    document.getElementById('celebration')?.classList.add('hidden');
+    document.getElementById('hud')?.classList.remove('cel-on');
+    document.getElementById('versus-hud')?.classList.remove('cel-on');
+    this.hud.setResultsSuppressed(false);
+    if (showResults && c.kind === 'versus') {
+      document.getElementById('versus-result')?.classList.remove('hidden');
+    }
+  }
+
+  private updateCelebration(dt: number) {
+    if (!this.celebration) return;
+    this.celebration.t += dt;
+    if (this.celebration.t >= this.celebration.duration) this.endCelebration();
+  }
+
+  private updateCelebrationCamera(dt: number) {
+    if (!this.celebration) return;
+    const r = this.celebration.winner;
+    const p = r.renderPos;
+    const t = this.celebration.t;
+    const fadeIn = Math.min(1, t / 1.1);
+    const ease = fadeIn * fadeIn * (3 - 2 * fadeIn);
+    const crowd = r.forward;
+    const angle = 0.7 + t * 0.42;
+    const radius = 7.2 - ease * 1.2;
+    const cam = this.cameraRig.camera;
+    const wx = p.x + Math.sin(angle) * radius + crowd.x * 0.8;
+    const wz = p.z + Math.cos(angle) * radius + crowd.z * 0.8;
+    const wy = p.y + 1.5 + Math.sin(t * 0.55) * 0.35;
+    cam.position.set(wx, wy, wz);
+    cam.lookAt(p.x, p.y + 0.55, p.z);
+    cam.fov = 42 + Math.sin(t * 0.4) * 2;
+    cam.updateProjectionMatrix();
+    void dt;
+  }
+
   private restartRace() {
+    this.endCelebration(false);
+    this.celebrationDone = false;
     this.hud.hideResults();
     this.versusDone = false;
     document.getElementById('versus-result')?.classList.add('hidden');
@@ -1044,7 +1142,8 @@ ${parts[2]}   ${parts[3]}`;
         if (line) {
           line.textContent = `P1 ${fmt(this.race)}  ·  P2 ${fmt(p2.race)}`;
         }
-        document.getElementById('versus-result')?.classList.remove('hidden');
+        const winRacer = winner === 1 ? this.player : p2;
+        this.startCelebration('versus', winRacer, winner);
         this.audio.finish();
       }
     }
@@ -1154,7 +1253,8 @@ ${parts[2]}   ${parts[3]}`;
     }
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
     this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
-    this.cameraRig.update(dt, this.vehicle);
+    if (this.celebration) this.updateCelebration(dt);
+    if (!this.celebration) this.cameraRig.update(dt, this.vehicle);
     this.hud.setLookingBack(this.cameraRig.lookingBack);
     this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
@@ -1172,6 +1272,10 @@ ${parts[2]}   ${parts[3]}`;
       phase: this.race.phase,
       impact,
     });
+    if (!this.versus && this.race.finished && !this.celebration && !this.celebrationDone) {
+      const position = this.order.indexOf(0) + 1;
+      this.startCelebration(position === 1 ? 'solo-win' : 'solo-lose', this.player, 1, position);
+    }
     this.hud.updateRace(
       this.race,
       this.player.renderPos.x,
@@ -1182,8 +1286,13 @@ ${parts[2]}   ${parts[3]}`;
     );
 
     this.renderer.info.reset();
-    if (this.versus && this.player2 && this.cameraRig2) {
-      this.updateVersusCamera(dt);
+    if (this.versus && this.player2 && this.cameraRig2) this.updateVersusCamera(dt);
+    if (this.celebration) {
+      this.updateCelebrationCamera(dt);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      this.composer.render();
+    } else if (this.versus && this.player2 && this.cameraRig2) {
       this.renderVersus();
     } else {
       this.composer.render();
