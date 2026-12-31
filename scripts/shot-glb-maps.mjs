@@ -17,7 +17,11 @@ page.on('console', (m) => { if (m.type() === 'error') errs.push('[console.error]
 
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__neonApex, null, { timeout: 40000 });
-await page.waitForFunction(() => window.__neonApex.race.phase === 'racing', null, { timeout: 20000 });
+await page.evaluate(() => {
+  const g = window.__neonApex;
+  if (g.screen !== 'race') g.startRaceFromMenu();
+});
+await page.waitForFunction(() => window.__neonApex.race.phase === 'countdown' || window.__neonApex.race.phase === 'racing', null, { timeout: 30000 });
 await page.waitForTimeout(1200);
 
 const ids = await page.evaluate(async () => {

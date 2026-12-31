@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BODY_ORIGIN_HEIGHT } from './carModels';
 import type { CarVisual } from './carMesh';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS, type CarConfig } from './carsConfig';
@@ -161,7 +162,14 @@ async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
   const initialBox = visibleBox(spin);
   const initialSize = initialBox.getSize(new THREE.Vector3());
   const length = Math.max(initialSize.x, initialSize.z);
-  const scale = config.targetLength / Math.max(length, 1e-6);
+  const lengthScale = config.targetLength / Math.max(length, 1e-6);
+  const heightScale = config.targetHeight
+    ? config.targetHeight / Math.max(initialSize.y, 1e-6)
+    : lengthScale;
+  // Uniform scale only: squash/stretch would distort the real model. When the
+  // source proportions are flatter than a street car, height wins so it reads
+  // at a believable height instead of looking flattened.
+  const scale = Math.min(lengthScale, heightScale);
   spin.scale.setScalar(scale);
 
   const scaledBox = visibleBox(spin);
@@ -192,7 +200,8 @@ export async function getCarVisual(id: string): Promise<CarVisual> {
   }
   // Each consumer gets its own group so the player and rivals sharing a model
   // can move and show/hide independently.
-  const road = (await pending).clone(true);
+  // SkeletonUtils keeps skinned models (e.g. SLK 55) bound to their cloned bones.
+  const road = cloneSkinned(await pending) as THREE.Group;
   const visual = buildVisual(config, road);
   visual.sharedResources = true;
   return visual;
