@@ -1,0 +1,26 @@
+{
+  "maps": {
+    "alpine_village_track": { "timeOfDay": "day" },
+    "arctic_outpost": { "timeOfDay": "day" },
+    "coastal_highway": { "timeOfDay": "dusk" },
+    "desert_canyon_run": { "timeOfDay": "dusk" },
+    "dragon_citadel": { "timeOfDay": "dusk" },
+    "dragon_hoard": { "timeOfDay": "night" },
+    "harbor_terminal": { "timeOfDay": "night" },
+    "isekai_battlefield": { "timeOfDay": "day" },
+    "kyoto_track": { "timeOfDay": "dusk" },
+    "map-gunung": { "timeOfDay": "day" },
+    "map-pantai-lengkap": { "timeOfDay": "day" },
+    "quarry_labyrinth": { "timeOfDay": "day" },
+    "rainforest_track": { "timeOfDay": "day" },
+    "skyreach_sanctum": { "timeOfDay": "day" },
+    "sunken_dam": { "timeOfDay": "night" },
+    "times-square": { "timeOfDay": "night" }
+  },
+  "themes": {
+    "downtown": { "timeOfDay": "night" },
+    "coastal": { "timeOfDay": "dusk" },
+    "mountain": { "timeOfDay": "night" },
+    "desert": { "timeOfDay": "dusk" }
+  }
+}

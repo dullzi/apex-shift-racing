@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MapTheme } from './mapThemes';
+import { lightingPresetFor, type TimeOfDay } from './tracksConfig';
 import {
   CHECKPOINT_COUNT,
   type RoadRange,
@@ -25,6 +26,8 @@ import sunkenDamCfg from '../../assets/cars/maps/json_py/sunken_dam_config.json'
 import timesSquareCfg from '../../assets/cars/maps/json_py/times-square.json';
 
 export interface MapAtmosphere extends MapTheme {
+  timeOfDay: TimeOfDay;
+  lampScale: number;
   exposure: number;
   sunIntensity: number;
   sunDirection: [number, number, number];
@@ -73,6 +76,7 @@ interface NormalizedConfig {
   sky?: [string, string, string];
   envIntensity?: number;
   bloom?: { strength: number; radius: number; threshold: number };
+  timeOfDay?: string;
 }
 
 function hexColor(value: unknown, fallback: string): string {
@@ -180,6 +184,7 @@ function normalizeConfig(rawInput: unknown): NormalizedConfig {
     hemiIntensity: num(hemi?.intensity),
     sky,
     envIntensity: num(rendering.environmentIntensity) ?? num(cfg.environment?.intensity) ?? num(lighting.envIntensity),
+    timeOfDay: typeof cfg.timeOfDay === 'string' ? cfg.timeOfDay : undefined,
     bloom:
       bloom && (num(bloom.strength) !== undefined || num(bloom.radius) !== undefined)
         ? {
@@ -192,10 +197,11 @@ function normalizeConfig(rawInput: unknown): NormalizedConfig {
 }
 
 function deriveTheme(id: string, name: string, cfg: NormalizedConfig, accent: string, accent2: string): MapAtmosphere {
-  const fogColor = hexColor(cfg.fogColor, '#10131f');
-  const hemiSky = hexColor(cfg.hemiSky, '#3d4f80');
-  const hemiGround = hexColor(cfg.hemiGround, '#15151a');
-  const sun = hexColor(cfg.sunColor, '#9db8ff');
+  const preset = lightingPresetFor(id, cfg.timeOfDay);
+  const fogColor = hexColor(cfg.fogColor, preset.timeOfDay === 'day' ? '#8fa8c4' : '#10131f');
+  const hemiSky = hexColor(cfg.hemiSky, preset.hemiSky);
+  const hemiGround = hexColor(cfg.hemiGround, preset.hemiGround);
+  const sun = hexColor(cfg.sunColor, preset.sunColor);
   const skyTop = cfg.sky?.[0] ?? hemiSky;
   const skyUpper = cfg.sky?.[1] ?? hemiSky;
   const skyHorizon = cfg.sky?.[2] ?? fogColor;
@@ -211,14 +217,16 @@ function deriveTheme(id: string, name: string, cfg: NormalizedConfig, accent: st
     trees: 0,
     treeKind: 'leafy',
     lamps: 0xffb454,
-    hemi: [new THREE.Color(hemiSky).getHex(), new THREE.Color(hemiGround).getHex(), cfg.hemiIntensity ?? 0.85],
+    hemi: [new THREE.Color(hemiSky).getHex(), new THREE.Color(hemiGround).getHex(), preset.hemiIntensity],
     moon: new THREE.Color(sun).getHex(),
     billboards: [],
-    exposure: cfg.exposure ?? 1.0,
-    sunIntensity: cfg.sunIntensity ?? 1.5,
-    sunDirection: cfg.sunDirection ?? [0.45, 0.8, 0.35],
-    envIntensity: cfg.envIntensity ?? 0.6,
-    bloom: cfg.bloom ?? { strength: 0.28, radius: 0.4, threshold: 0.92 },
+    timeOfDay: preset.timeOfDay,
+    lampScale: preset.lampScale,
+    exposure: preset.exposure,
+    sunIntensity: preset.sunIntensity,
+    sunDirection: preset.sunDirection,
+    envIntensity: preset.envIntensity,
+    bloom: { ...preset.bloom },
     accent,
     accent2,
   } as MapAtmosphere & { accent: string; accent2: string };
