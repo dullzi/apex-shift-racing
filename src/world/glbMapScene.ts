@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GlbMapDef } from './glbMaps';
 import type { GlbRoadSurface } from './glbRoad';
+import { loadCachedBinary } from '../core/assetCache';
+import { finishAsset, startAsset, updateAsset } from '../core/assetProgress';
 
 const loader = new GLTFLoader();
 
@@ -292,7 +294,18 @@ export async function loadGlbMap(def: GlbMapDef, envIntensity: number, lampScale
 }
 
 async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, anisotropy = 1): Promise<LoadedGlbMap> {
-  const gltf = await loader.loadAsync(def.glb);
+  const key = `map:${def.id}`;
+  startAsset(key, `lintasan ${def.name ?? def.id}`, 2);
+  let gltf: Awaited<ReturnType<typeof loader.parseAsync>>;
+  try {
+    const buffer = await loadCachedBinary(def.glb, (f) => updateAsset(key, f * 0.85));
+    updateAsset(key, 0.88);
+    gltf = await loader.parseAsync(buffer, '');
+    updateAsset(key, 0.96);
+  } catch (err) {
+    finishAsset(key);
+    throw err;
+  }
   const group = new THREE.Group();
   group.name = `GlbMap_${def.id}`;
   const root = gltf.scene;
@@ -375,6 +388,7 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
   let lightBudget = pool.length;
 
   let time = 0;
+  finishAsset(key);
   return {
     id: def.id,
     group,

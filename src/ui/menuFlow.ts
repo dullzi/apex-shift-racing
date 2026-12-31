@@ -171,6 +171,7 @@ export class MenuFlow {
   private carFocus = 0;
   private screenName: MenuScreen = 'home';
   private previewStatus: 'ready' | 'loading' | 'failed' = 'ready';
+  private previewPercent = 0;
   private preview: CarPreview;
   private pendingTrackFix = false;
   private versusP1: string;
@@ -222,7 +223,11 @@ export class MenuFlow {
           <div class="garage-main">
             <div class="car-preview-wrap">
               <div class="car-preview" id="car-preview">
-                <div class="car-preview-loading" id="car-preview-loading">◌ Memuat model 3D…</div>
+                <div class="car-preview-loading" id="car-preview-loading">
+                  <div class="cpl-text" id="car-preview-loading-text">◌ Memuat model 3D…</div>
+                  <div class="cpl-bar"><i id="car-preview-bar"></i></div>
+                  <div class="cpl-pct" id="car-preview-pct">0%</div>
+                </div>
               </div>
               <div class="car-preview-hint">Seret untuk memutar mobil · ← → ganti mobil</div>
             </div>
@@ -366,6 +371,7 @@ export class MenuFlow {
     });
     this.preview = new CarPreview(this.root.querySelector<HTMLElement>('#car-preview')!);
     this.preview.onStatus = (status: PreviewStatus) => this.setPreviewStatus(status);
+    this.preview.onProgress = (_carId, fraction) => this.setPreviewProgress(fraction);
     this.bindEvents();
     this.renderCarStats();
     this.renderCarStrip();
@@ -577,9 +583,25 @@ export class MenuFlow {
     const overlay = this.root.querySelector<HTMLElement>('#car-preview-loading');
     if (overlay) {
       overlay.classList.toggle('hidden', status === 'ready');
-      overlay.textContent =
+      const label = this.root.querySelector<HTMLElement>('#car-preview-loading-text');
+      const text =
         status === 'loading' ? '◌ Memuat model 3D…' : status === 'failed' ? '⚠ Model 3D gagal dimuat' : '';
+      if (label) label.textContent = text;
+      else overlay.textContent = text;
     }
+    if (status === 'loading') this.setPreviewProgress(0);
+    this.refreshStatus();
+  }
+
+  private setPreviewProgress(fraction: number) {
+    if (this.previewStatus !== 'loading') return;
+    const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+    if (pct === this.previewPercent) return;
+    this.previewPercent = pct;
+    const pctEl = this.root.querySelector<HTMLElement>('#car-preview-pct');
+    const bar = this.root.querySelector<HTMLElement>('#car-preview-bar');
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (bar) bar.style.width = `${pct}%`;
     this.refreshStatus();
   }
 
@@ -609,7 +631,7 @@ export class MenuFlow {
   }
 
   private statusText(): string {
-    if (this.previewStatus === 'loading') return '◌ Memuat model 3D…';
+    if (this.previewStatus === 'loading') return `◌ Memuat model 3D… ${this.previewPercent}%`;
     if (this.previewStatus === 'failed') return '⚠ Model 3D gagal dimuat — pratinjau cadangan';
     const car = CAR_CONFIGS.find((c) => c.id === this.state.carId);
     return car && car.id === this.state.carId ? '● Mobil terpasang · seret pratinjau untuk memutar' : 'Pilih mobil ini untuk dipakai';
@@ -621,8 +643,10 @@ export class MenuFlow {
   }
 
   setCarLoading(loading: boolean) {
-    if (loading) this.previewStatus = 'loading';
-    else if (this.previewStatus === 'loading') this.previewStatus = 'ready';
+    if (loading) {
+      this.previewStatus = 'loading';
+      this.previewPercent = 0;
+    } else if (this.previewStatus === 'loading') this.previewStatus = 'ready';
     this.root.querySelector('#home-car-loading')?.classList.toggle('hidden', !loading);
     this.refreshStatus();
   }

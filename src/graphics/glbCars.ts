@@ -4,6 +4,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { BODY_ORIGIN_HEIGHT } from './carModels';
 import type { CarVisual, GlbWheelPivot } from './carMesh';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS, type CarConfig } from './carsConfig';
+import { loadCachedBinary } from '../core/assetCache';
+import { finishAsset, startAsset, updateAsset } from '../core/assetProgress';
 
 export type { CarConfig };
 export { CAR_CONFIGS, CAR_CONFIG_BY_ID, CAR_IDS };
@@ -242,8 +244,30 @@ function buildVisual(config: CarConfig, scene: THREE.Group, glbWheels: GlbWheelP
   };
 }
 
+function carAssetKey(id: string): string {
+  return `car:${id}`;
+}
+
 async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
-  const gltf = await loader.loadAsync(config.filePath);
+  const key = carAssetKey(config.id);
+  startAsset(key, `model ${config.name}`, 1);
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await loadCachedBinary(config.filePath, (f) => updateAsset(key, f * 0.88));
+  } catch (err) {
+    finishAsset(key);
+    throw err;
+  }
+  let gltf: Awaited<ReturnType<typeof loader.parseAsync>>;
+  try {
+    // Parsing the GLB (geometry + embedded textures) is CPU work after the download.
+    updateAsset(key, 0.9);
+    gltf = await loader.parseAsync(buffer, '');
+    updateAsset(key, 0.97);
+  } catch (err) {
+    finishAsset(key);
+    throw err;
+  }
   const root = gltf.scene;
   // The cockpit camera uses its own overlay, so the modelled interior is dead weight.
   const INTERIOR_RE = /interior|_int_|seat|steering|dashboard|pedal|dash_/i;
@@ -283,6 +307,7 @@ async function loadCarSceneUncached(config: CarConfig): Promise<THREE.Group> {
   road.position.y = -BODY_ORIGIN_HEIGHT;
   road.add(spin);
   buildWheelPivots(road);
+  finishAsset(key);
 
   return road;
 }

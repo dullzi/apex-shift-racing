@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getCarVisual, visualBox } from '../graphics/glbCars';
+import { getAssetFraction, subscribeAssetProgress } from '../core/assetProgress';
 
 export type PreviewStatus = 'loading' | 'ready' | 'failed';
 
@@ -35,8 +36,10 @@ export class CarPreview {
   private lastTime = 0;
   private active = false;
   private resizeObserver: ResizeObserver;
+  private progressUnsub: (() => void) | null = null;
 
   onStatus: (status: PreviewStatus, carId: string) => void = () => {};
+  onProgress: (carId: string, fraction: number) => void = () => {};
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -162,17 +165,38 @@ export class CarPreview {
     this.preloadQueue = this.preloadQueue.filter((q) => q !== id);
     this.preload(id);
     this.onStatus('loading', id);
+    this.watchProgress(id);
     this.prepare(id)
       .then((prepared) => {
         if (seq !== this.seq) return;
         this.show(id, prepared);
       })
       .catch(() => {
-        if (seq === this.seq) this.onStatus('failed', id);
+        if (seq === this.seq) {
+          this.clearProgress();
+          this.onStatus('failed', id);
+        }
       });
   }
 
+  private watchProgress(id: string) {
+    this.progressUnsub?.();
+    const key = `car:${id}`;
+    const emit = () => this.onProgress(id, getAssetFraction(key));
+    emit();
+    this.progressUnsub = subscribeAssetProgress(() => {
+      if (this.currentId !== id) return;
+      emit();
+    });
+  }
+
+  private clearProgress() {
+    this.progressUnsub?.();
+    this.progressUnsub = null;
+  }
+
   private show(id: string, prepared: PreparedCar) {
+    this.clearProgress();
     if (this.currentGroup) this.pivot.remove(this.currentGroup);
     prepared.group.position.set(0, prepared.offsetY, 0);
     prepared.group.rotation.set(0, 0, 0);
