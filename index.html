@@ -223,6 +223,21 @@
       <div class="cel-hint"><kbd>Enter</kbd> / <kbd>Esc</kbd> lewati</div>
     </div>
 
+    <div id="race-loading" class="race-loading hidden" role="status" aria-live="polite">
+      <div class="rl-card">
+        <div class="rl-kicker">NEON APEX</div>
+        <div class="rl-title" id="race-loading-title">Menyiapkan balapan</div>
+        <div class="rl-step" id="race-loading-step">Memuat lintasan…</div>
+        <div class="rl-bar"><i id="race-loading-fill"></i></div>
+        <div class="rl-pct" id="race-loading-pct">0%</div>
+        <div class="rl-error hidden" id="race-loading-error"></div>
+        <div class="rl-actions hidden" id="race-loading-actions">
+          <button type="button" class="rl-btn" id="race-loading-retry">Coba Lagi</button>
+          <button type="button" class="rl-btn ghost" id="race-loading-back">Kembali</button>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

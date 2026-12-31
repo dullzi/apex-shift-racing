@@ -610,6 +610,7 @@ export function addTrackColliders(
       RAPIER.ColliderDesc.trimesh(roadMesh.positions, roadMesh.indices).setFriction(1.0).setRestitution(0.02),
     );
     surfaces.set(collider.handle, 'asphalt');
+    surfaces.markGround(collider.handle);
   } else {
     for (const range of track.roadRanges) {
       const geo = buildRoadStrip(track, range.fromIndex, range.toIndex, 12);
@@ -619,6 +620,7 @@ export function addTrackColliders(
         RAPIER.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx)).setFriction(1.0).setRestitution(0.02),
       );
       surfaces.set(collider.handle, range.surface);
+      surfaces.markGround(collider.handle);
       geo.dispose();
     }
   }
@@ -635,6 +637,7 @@ export function addTrackColliders(
       .setFriction(1.0),
   );
   surfaces.set(groundCollider.handle, 'grass');
+  surfaces.markGround(groundCollider.handle);
 
   // --- Gravel shortcut ----------------------------------------------------
   if (track.shortcut) {
@@ -645,6 +648,7 @@ export function addTrackColliders(
       RAPIER.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx)).setFriction(1.0).setRestitution(0.02),
     );
     surfaces.set(collider.handle, 'gravel');
+    surfaces.markGround(collider.handle);
     geo.dispose();
   }
 

@@ -29,9 +29,19 @@ export const DEFAULT_SURFACE: SurfaceKind = 'asphalt';
 /** Maps Rapier collider handles to the surface they represent. Unknown colliders count as asphalt. */
 export class SurfaceRegistry {
   private kinds = new Map<number, SurfaceKind>();
+  private ground = new Set<number>();
 
   set(handle: number, kind: SurfaceKind): void {
     this.kinds.set(handle, kind);
+  }
+
+  /** Mark a collider as drivable ground (road / terrain), used by the suspension ground probe. */
+  markGround(handle: number): void {
+    this.ground.add(handle);
+  }
+
+  isGround(handle: number): boolean {
+    return this.ground.has(handle);
   }
 
   get(handle: number): SurfaceKind {

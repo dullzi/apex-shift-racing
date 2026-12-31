@@ -7,6 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Vehicle, NEUTRAL_INPUT, type VehicleInput } from '../vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../vehicle/config';
+import { clampVehicleToGround, type GroundProbeState } from '../vehicle/groundClamp';
 import {
   buildTrackData,
   addTrackColliders,
@@ -36,7 +37,7 @@ import { loadGlbMap, preloadGlbMap, releasePreloadedGlbMaps, type LoadedGlbMap }
 import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
-import type { CarType } from '../graphics/carModels';
+import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, visualBox } from '../graphics/glbCars';
 import { DriveEffects } from '../graphics/effects';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
@@ -143,6 +144,8 @@ interface Racer {
   renderQuat: THREE.Quaternion;
   forward: THREE.Vector3;
   lastFrameSpeed: number;
+  /** Ground probe state (last valid ground height + latest hit) for this car. */
+  ground: GroundProbeState;
 }
 
 export class Game {
@@ -215,6 +218,12 @@ export class Game {
   private perfUpgradeAt = 0;
   private baseExposure = 0.95;
   private mapPreloadId = '';
+  private mapLoadError = '';
+  private mapVisualTask: Promise<void> = Promise.resolve();
+  private raceReady = true;
+  private raceStarting = false;
+  /** Marks the race-loading overlay as active so it is only updated from one flow. */
+  private loadingOverlayTask = 0;
   private readonly pendingLoads = new Set<Promise<void>>();
   private warmed = new WeakSet<THREE.Object3D>();
 
@@ -263,7 +272,7 @@ export class Game {
     this.track = buildTrackData(this.mapId);
     addTrackColliders(this.world, this.track, this.surfaces, getGlbRoadSurface(this.mapId));
     this.checkpoints = createCheckpoints(this.track);
-    this.trackLoad(this.loadMapVisual());
+    this.mapVisualTask = this.loadMapVisual();
 
     this.brakeDecel = measureBrakeDecel(VEHICLE_CONFIG);
 
@@ -350,6 +359,20 @@ export class Game {
     );
     document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
     document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
+    document.getElementById('race-loading-retry')?.addEventListener('click', () => {
+      if (this.screen === 'race') {
+        this.raceStarting = false;
+        this.mapVisualTask = this.loadMapVisual();
+        void this.prepareAndStartRace();
+      }
+    });
+    document.getElementById('race-loading-back')?.addEventListener('click', () => {
+      this.loadingOverlayTask++;
+      this.raceStarting = false;
+      this.raceReady = true;
+      this.hideRaceLoading();
+      this.goHome();
+    });
     this.enterMenu('home');
     this.audio.setPaused(true);
 
@@ -387,6 +410,7 @@ export class Game {
       renderQuat: new THREE.Quaternion(),
       forward: new THREE.Vector3(0, 0, 1),
       lastFrameSpeed: 0,
+      ground: { lastGroundY: slot.pos.y, groundY: slot.pos.y, hit: false },
     };
   }
 
@@ -608,7 +632,7 @@ export class Game {
   }
 
   private startRaceFromMenu() {
-    if (this.screen === 'race') return;
+    if (this.screen === 'race' || this.raceStarting) return;
     this.exitVersus();
     this.screen = 'race';
     this.home = false;
@@ -618,8 +642,102 @@ export class Game {
     this.audio.setPaused(false);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
     this.refreshPauseMeta();
+    this.raceReady = false;
     this.restartRace();
     this.lastTime = performance.now();
+    void this.prepareAndStartRace();
+  }
+
+  /**
+   * Show a clear loading state while the GLB map, cars and shaders finish, and only
+   * start the countdown once the scene has rendered at least one real race frame.
+   */
+  private async prepareAndStartRace() {
+    if (this.raceStarting) return;
+    this.raceStarting = true;
+    this.raceReady = false;
+    const task = ++this.loadingOverlayTask;
+    const def = glbMapDef(this.mapId);
+    const mapName = def?.name ?? this.mapId;
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    try {
+      this.setRaceLoading('Menyiapkan balapan', `Memuat lintasan ${mapName}…`, 10, task);
+      if (!this.mapVisual || this.mapVisual.id !== this.mapId) {
+        this.mapLoadError = '';
+        await Promise.race([this.mapVisualTask, new Promise<void>((resolve) => setTimeout(resolve, 20000))]);
+      }
+      if (this.mapLoadError) throw new Error(this.mapLoadError);
+      if (!this.mapVisual || this.mapVisual.id !== this.mapId) {
+        throw new Error(`Lintasan ${mapName} gagal dimuat. Periksa koneksi lalu coba lagi.`);
+      }
+      this.setRaceLoading('Menyiapkan balapan', 'Memuat model mobil…', 55, task);
+      await Promise.race([this.waitForAssets(), new Promise<void>((resolve) => setTimeout(resolve, 12000))]);
+      this.setRaceLoading('Menyiapkan balapan', 'Menyusun lintasan & kompilasi shader…', 80, task);
+      // Reset onto the grid after the map's own world rebuild has finished.
+      this.raceReady = false;
+      this.restartRace();
+      this.cameraRig.snap();
+      await nextFrame();
+      await nextFrame();
+      if (task !== this.loadingOverlayTask) return;
+      this.setRaceLoading('Menyiapkan balapan', 'Siap!', 100, task);
+      await nextFrame();
+      if (task !== this.loadingOverlayTask) return;
+      this.raceStarting = false;
+      this.raceReady = true;
+      this.hideRaceLoading();
+      this.accumulator = 0;
+      this.lastTime = performance.now();
+    } catch (err) {
+      if (task !== this.loadingOverlayTask) return;
+      this.raceStarting = false;
+      this.raceReady = false;
+      console.error('Gagal memulai balapan', err);
+      const message = err instanceof Error ? err.message : String(err);
+      this.showRaceLoadingError(`Gagal menyiapkan balapan: ${message}`);
+    }
+  }
+
+  private setRaceLoading(title: string, step: string, pct: number, task: number) {
+    if (task !== this.loadingOverlayTask) return;
+    const root = document.getElementById('race-loading');
+    if (!root) return;
+    root.classList.remove('hidden');
+    root.classList.remove('failed');
+    const t = document.getElementById('race-loading-title');
+    const s = document.getElementById('race-loading-step');
+    const f = document.getElementById('race-loading-fill');
+    const p = document.getElementById('race-loading-pct');
+    const err = document.getElementById('race-loading-error');
+    const actions = document.getElementById('race-loading-actions');
+    if (t) t.textContent = title;
+    if (s) s.textContent = step;
+    if (f) f.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (p) p.textContent = `${Math.round(Math.max(0, Math.min(100, pct)))}%`;
+    err?.classList.add('hidden');
+    actions?.classList.add('hidden');
+  }
+
+  private showRaceLoadingError(message: string) {
+    const root = document.getElementById('race-loading');
+    if (!root) return;
+    root.classList.remove('hidden');
+    root.classList.add('failed');
+    const t = document.getElementById('race-loading-title');
+    const s = document.getElementById('race-loading-step');
+    const err = document.getElementById('race-loading-error');
+    const actions = document.getElementById('race-loading-actions');
+    if (t) t.textContent = 'Balapan belum bisa dimulai';
+    if (s) s.textContent = 'Aset lintasan atau mobil tidak selesai dimuat.';
+    if (err) {
+      err.textContent = message;
+      err.classList.remove('hidden');
+    }
+    actions?.classList.remove('hidden');
+  }
+
+  private hideRaceLoading() {
+    document.getElementById('race-loading')?.classList.add('hidden');
   }
 
   /** Local 2-player split-screen: P1 (WASD) vs P2 (Arrows), no AI. */
@@ -754,6 +872,9 @@ export class Game {
       r.race.reset();
       const slot = this.track.grid[r.isPlayer ? PLAYER_SLOT : i - 1];
       r.vehicle.reset(slot.pos.x, slot.pos.y, slot.pos.z, slot.yaw);
+      r.ground.lastGroundY = slot.pos.y;
+      r.ground.groundY = slot.pos.y;
+      r.ground.hit = false;
       r.hintIndex = nearestSampleIndex(this.track, slot.pos.x, slot.pos.z);
       r.braking = false;
       r.brakeLightsOn = false;
@@ -1129,7 +1250,7 @@ export class Game {
       this.mapVisual = null;
     }
     this.rebuildWorld(def);
-    void this.loadMapVisual();
+    this.mapVisualTask = this.loadMapVisual();
   }
 
   /** Rebuild physics world, colliders and racers for the active map, keeping the map visual. */
@@ -1165,10 +1286,11 @@ export class Game {
   }
 
   /** Load the GLB world for the active map; stale loads are discarded. */
-  private async loadMapVisual() {
+  private async loadMapVisual(): Promise<void> {
     const seq = ++this.mapLoadSeq;
     const def = glbMapDef(this.mapId);
     if (!def) return;
+    this.mapLoadError = '';
     if (this.screen === 'race') this.hud.setMapLoading(true);
     try {
       const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
@@ -1196,6 +1318,8 @@ export class Game {
     } catch (err) {
       console.error(`Gagal memuat peta ${def.id}`, err);
       if (seq === this.mapLoadSeq) {
+        this.mapLoadError = `Peta ${def.name} gagal dimuat.`;
+        if (this.screen === 'race') this.hud.setMapLoading(false);
         this.hud.flashNotice(`Gagal memuat peta ${def.name}`);
       }
     }
@@ -1272,7 +1396,7 @@ ${parts[2]}   ${parts[3]}`;
       const prog = progressAt(this.track, before[i].x, before[i].z, r.hintIndex);
       r.hintIndex = prog.index;
       const vAlong = v.x * prog.tangent.x + v.z * prog.tangent.z;
-      r.race.fixedUpdate(dt, vAlong);
+      if (this.raceReady) r.race.fixedUpdate(dt, vAlong);
 
       let input: VehicleInput;
       if (locked) {
@@ -1308,9 +1432,8 @@ ${parts[2]}   ${parts[3]}`;
         this.racers[i].vehicle.step(subDt, inputs[i]);
       }
       this.world.step();
+      this.clampRacersToGround();
     }
-
-    this.stickGlbRacersToRoad();
 
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
@@ -1343,21 +1466,17 @@ ${parts[2]}   ${parts[3]}`;
   }
 
   /**
-   * GLB circuits follow uneven terrain; keep the chassis hugging the measured road
-   * surface so a fast crest never leaves the wheels visibly hovering over the asphalt.
+   * Hard floor clamp against the actual road/ground colliders.
+   *
+   * The old `roadY[sample] + 0.82` snap measured the centerline height only: on a
+   * banked/cresty GLB road, or after a hard landing, the body could fall below the
+   * mesh under its wheels, so tyres and body sank into the map. The shared probe
+   * raycasts down at all four wheel positions, takes the highest road/ground hit and
+   * snaps the chassis so the bottom of the tyres can never go below it.
    */
-  private stickGlbRacersToRoad() {
-    const roadY = this.track.roadY;
-    if (!roadY) return;
+  private clampRacersToGround() {
     for (const r of this.racers) {
-      const body = r.vehicle.body;
-      const p = body.translation();
-      const prog = progressAt(this.track, p.x, p.z, r.hintIndex);
-      const gap = p.y - roadY[prog.index];
-      if (gap <= 0.82 || gap > 1.6) continue;
-      body.setTranslation({ x: p.x, y: roadY[prog.index] + 0.82, z: p.z }, true);
-      const lv = body.linvel();
-      if (lv.y > 0) body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true);
+      clampVehicleToGround(this.world, r.vehicle.body, r.vehicle.wheelPositions, this.surfaces, r.ground, BODY_ORIGIN_HEIGHT);
     }
   }
 
