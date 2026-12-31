@@ -34,7 +34,6 @@ import {
 } from '../world/glbMaps';
 import { loadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { computeGlbRoadMetrics } from '../world/glbRoad';
-import { PhysicsDebugOverlay } from '../world/physicsDebug';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
@@ -171,7 +170,6 @@ export class Game {
   private readonly autoExposure: AutoExposure;
   private readonly stepFrom = new THREE.Vector3();
   private readonly stepTo = new THREE.Vector3();
-  private readonly debugOverlay: PhysicsDebugOverlay;
 
   private paused = false;
   home = false;
@@ -239,7 +237,6 @@ export class Game {
     this.vehicle = this.player.vehicle;
 
     this.effects = new DriveEffects(this.scene);
-    this.debugOverlay = new PhysicsDebugOverlay(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.cameraRig.camera);
@@ -571,10 +568,6 @@ export class Game {
     }
     if (this.input.wasPressed('Escape')) this.setPaused(!this.paused);
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
-    if (this.input.wasPressed('F4')) {
-      this.debugOverlay.toggle();
-      this.hud.flashNotice(`Debug fisika: ${this.debugOverlay.visible ? 'ON' : 'OFF'}`);
-    }
     if (this.input.wasPressed('KeyP')) {
       const next = GLB_MAP_ORDER[(GLB_MAP_ORDER.indexOf(this.mapId) + 1) % GLB_MAP_ORDER.length];
       this.setMap(next);
@@ -1063,14 +1056,6 @@ ${parts[2]}   ${parts[3]}`;
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
     this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
     this.cameraRig.update(dt, this.vehicle);
-    this.debugOverlay.update(
-      this.track,
-      this.world,
-      this.vehicle.body,
-      this.player.renderPos,
-      this.player.renderQuat,
-      this.player.hintIndex,
-    );
     this.hud.setLookingBack(this.cameraRig.lookingBack);
     this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
