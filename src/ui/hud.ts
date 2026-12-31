@@ -235,6 +235,11 @@ export class Hud {
     this.minimap = new Minimap(canvas, track);
   }
 
+  setTrack(track: TrackData) {
+    const canvas = el('minimap') as HTMLCanvasElement;
+    this.minimap = new Minimap(canvas, track);
+  }
+
   setPauseMeta(text: string) {
     this.pauseMeta.textContent = text;
   }

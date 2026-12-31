@@ -500,28 +500,41 @@
   border-bottom: 2px solid var(--ta);
 }
 
-.tc-thumb-road {
+.tc-map {
   position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: 0;
-  height: 64px;
-  background: linear-gradient(180deg, rgba(20, 24, 34, 0.9), rgba(8, 10, 16, 0.95));
-  clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.tc-thumb-road::after {
+.tc-thumb::before {
   content: '';
   position: absolute;
-  left: 49.5%;
-  top: 4px;
-  bottom: 0;
-  width: 2px;
-  background: repeating-linear-gradient(180deg, var(--tb) 0 12px, transparent 12px 24px);
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(4, 6, 12, 0.05) 0%, rgba(4, 6, 12, 0.42) 70%, rgba(4, 6, 12, 0.8) 100%);
+  pointer-events: none;
+}
+
+.tc-length {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #dff6ff;
+  background: rgba(8, 12, 22, 0.62);
+  border: 1px solid rgba(140, 220, 255, 0.25);
 }
 
 .tc-best {
   position: absolute;
+  z-index: 2;
   top: 10px;
   left: 12px;
   padding: 3px 8px;

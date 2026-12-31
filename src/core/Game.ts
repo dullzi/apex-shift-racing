@@ -118,10 +118,11 @@ interface Racer {
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
-  readonly world: RAPIER.World;
-  readonly track: TrackData;
-  readonly checkpoints: CheckpointSystem;
-  readonly surfaces: SurfaceRegistry;
+  world: RAPIER.World;
+  track: TrackData;
+  checkpoints: CheckpointSystem;
+  surfaces: SurfaceRegistry;
+  private trackVisuals!: THREE.Group;
   race!: RaceState;
   vehicle!: Vehicle;
   readonly racers: Racer[] = [];
@@ -209,9 +210,10 @@ export class Game {
     this.world.timestep = FIXED_DT;
 
     this.surfaces = new SurfaceRegistry();
-    this.track = buildTrackData();
+    this.track = buildTrackData(this.mapId);
     addTrackColliders(this.world, this.track, this.surfaces);
-    this.scene.add(createTrackVisuals(this.track, this.renderer));
+    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
+    this.scene.add(this.trackVisuals);
     this.city = createCityEnvironment(this.track, this.renderer, mapTheme(this.mapId));
     this.scene.add(this.city.group);
     this.checkpoints = createCheckpoints(this.track);
@@ -628,19 +630,62 @@ export class Game {
     }
   }
 
-  /** Switch map theme (Downtown / Coastal / Mountain / Desert). Physics untouched. */
+  /** Switch track + biome (Downtown / Coastal / Mountain / Desert). */
   setMap(id: string) {
     const theme = mapTheme(id);
     if (theme.id === this.mapId) return;
     this.mapId = theme.id;
-    this.applyMapAtmosphere(theme);
-    this.scene.remove(this.city.group);
-    this.city.dispose();
-    this.city = createCityEnvironment(this.track, this.renderer, theme);
-    this.scene.add(this.city.group);
+    this.rebuildTrack(theme);
     this.refreshPauseMeta();
     this.persistLobby();
-    if (this.screen === 'race') this.hud.flashNotice(`Peta: ${theme.label}`);
+    if (this.screen === 'race') {
+      this.restartRace();
+      this.hud.flashNotice(`Trek: ${theme.label}`);
+    }
+  }
+
+  /** Rebuild the circuit geometry, colliders, city and racers for the active map. */
+  private rebuildTrack(theme: MapTheme) {
+    this.scene.remove(this.trackVisuals);
+    this.trackVisuals.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+    });
+    this.scene.remove(this.city.group);
+    this.city.dispose();
+
+    for (const r of this.racers) {
+      this.scene.remove(r.visual.group);
+      disposeCarMesh(r.visual);
+      this.world.removeRigidBody(r.vehicle.body);
+    }
+    this.racers.length = 0;
+
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = FIXED_DT;
+    this.surfaces = new SurfaceRegistry();
+    this.track = buildTrackData(this.mapId);
+    addTrackColliders(this.world, this.track, this.surfaces);
+    this.trackVisuals = createTrackVisuals(this.track, this.renderer, this.mapId);
+    this.scene.add(this.trackVisuals);
+    this.applyMapAtmosphere(theme);
+    this.city = createCityEnvironment(this.track, this.renderer, theme);
+    this.scene.add(this.city.group);
+    this.checkpoints = createCheckpoints(this.track);
+    this.hud.setTrack(this.track);
+
+    const playerRace = new RaceState({ totalLaps: TOTAL_LAPS, checkpointCount: CHECKPOINT_COUNT });
+    this.race = playerRace;
+    this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
+    this.racers.push(this.player);
+    this.vehicle = this.player.vehicle;
+    if (this.mode === 'race') this.spawnAiRacers();
+    for (const r of this.racers) r.visual.group.visible = !this.home || r.isPlayer;
+    void this.setCarId(this.carId);
+    this.effects.reset();
+    this.readAllTransforms(true);
+    this.updateStandings();
+    this.cameraRig.snap();
   }
 
   private applyMapAtmosphere(theme: MapTheme) {
@@ -762,7 +807,7 @@ ${parts[2]}   ${parts[3]}`;
     this.player.hintIndex = prog.index;
     const sm = this.track.samples[prog.index];
     const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
-    const nearShortcut = distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
+    const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
     const onTrack = Math.abs(lat) <= barrierOffsetAt(this.track, prog.s) + 3 || nearShortcut;
     if (onTrack) {
       this.outOfBoundsTime = 0;
@@ -912,7 +957,7 @@ ${parts[2]}   ${parts[3]}`;
     }
 
     this.lights.follow(this.player.renderPos);
-    this.city.update(this.player.renderPos);
+    this.city.update(this.player.renderPos, performance.now() / 1000);
     const speedNow = this.vehicle.telemetry.signedSpeed;
     const decel = dt > 1e-4 && !this.paused ? (this.player.lastFrameSpeed - speedNow) / dt : 0;
     this.player.lastFrameSpeed = speedNow;
