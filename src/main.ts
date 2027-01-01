@@ -41,10 +41,17 @@ async function boot() {
   (window as unknown as { __neonApex?: Game }).__neonApex = game;
 
   await Promise.race([
-    game.bootPrepare((done, total, label) => renderBoot(done / Math.max(1, total), label)),
+    game.bootPrepare((done, total, label) => renderBoot((done / Math.max(1, total)) * 0.8, label)),
     new Promise((resolve) => setTimeout(resolve, 60000)),
   ]);
   await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 15000))]);
+  // Let the menu render loop go live behind the boot screen, then compile every
+  // garage car in the gameplay renderer before the boot screen lifts.
+  game.start();
+  await Promise.race([
+    game.warmGarageCars((done, total) => renderBoot(0.8 + 0.2 * (done / Math.max(1, total)), 'model mobil')),
+    new Promise((resolve) => setTimeout(resolve, 90000)),
+  ]);
   // Every awaited asset has settled: land on a real 100% before entering the menu.
   renderBoot(1);
   unsubscribe();
@@ -56,7 +63,6 @@ async function boot() {
   }
   await new Promise((resolve) => setTimeout(resolve, 260));
   bootEl?.classList.add('boot-exit');
-  game.start();
   document.body.classList.add('app-ready');
   await new Promise((resolve) => setTimeout(resolve, 480));
   bootEl?.remove();

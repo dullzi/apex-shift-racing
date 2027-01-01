@@ -134,19 +134,21 @@ export class CarPreview {
     return task;
   }
 
-  /** Upload geometry, textures and shaders once so the first visible frame never hitches. */
+  /**
+   * Upload geometry, textures and shaders once so the first visible frame never hitches.
+   * Renders to the canvas (not an off-screen target): three.js compiles a different
+   * program per output colour space/tone mapping, so only the on-screen pipeline
+   * warms the exact shader the showroom will use.
+   */
   private warm(group: THREE.Group) {
     const alreadyShown = group === this.currentGroup;
     if (!alreadyShown) this.pivot.add(group);
-    const rt = new THREE.WebGLRenderTarget(32, 24);
     try {
-      this.renderer.setRenderTarget(rt);
+      this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
     } catch {
       // Warm-up is best-effort; the scene still renders on the next frame.
     } finally {
-      this.renderer.setRenderTarget(null);
-      rt.dispose();
       if (!alreadyShown) this.pivot.remove(group);
     }
   }

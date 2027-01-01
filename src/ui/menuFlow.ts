@@ -895,6 +895,15 @@ export class MenuFlow {
   private renderCarStrip() {
     const strip = this.root.querySelector('#car-strip');
     if (!strip) return;
+    const cards = strip.querySelectorAll<HTMLElement>('.car-card');
+    if (cards.length === CAR_CONFIGS.length) {
+      cards.forEach((card, i) => {
+        const car = CAR_CONFIGS[i];
+        card.classList.toggle('selected', car.id === this.state.carId);
+        card.classList.toggle('focused', i === this.carFocus);
+      });
+      return;
+    }
     strip.innerHTML = CAR_CONFIGS.map(
       (car, i) => `
       <button type="button" class="car-card ${car.id === this.state.carId ? 'selected' : ''} ${i === this.carFocus ? 'focused' : ''}" data-car="${car.id}">

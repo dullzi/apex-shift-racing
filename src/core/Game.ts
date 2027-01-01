@@ -39,7 +39,7 @@ import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { HazardManager } from '../world/hazardPhysics';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
-import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
+import type { CarType } from '../graphics/carModels';
 import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb } from '../vehicle/groundClamp';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
 import { scheduleIdle, whenIdle } from './preloadQueue';
@@ -529,6 +529,82 @@ export class Game {
       }
       done++;
       onProgress?.(done, total, 'lintasan');
+    }
+    onProgress?.(total, total, 'model mobil');
+  }
+
+  /**
+   * Warm every garage car in the gameplay renderer behind the boot screen, once
+   * the menu render loop is live so the exact on-screen shader state is compiled.
+   */
+  async warmGarageCars(onProgress?: (done: number, total: number) => void): Promise<void> {
+    const ids = CAR_CONFIGS.map((c) => c.id);
+    for (let pass = 0; pass < 6 && this.pendingLoads.size; pass++) {
+      await Promise.allSettled([...this.pendingLoads]);
+    }
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await this.prepareGameplayCars(ids, onProgress);
+  }
+
+  /**
+   * Clone every selectable car into the gameplay scene cache and compile its
+   * materials once in the gameplay renderer. Runs behind the boot loading screen.
+   */
+  private async prepareGameplayCars(ids: string[], onProgress?: (done: number, total: number) => void): Promise<void> {
+    const groups: THREE.Object3D[] = [];
+    const total = ids.length;
+    for (let i = 0; i < ids.length; i++) {
+      try {
+        let visual = this.carVisuals.get(ids[i]);
+        if (!visual) {
+          visual = await getCarVisual(ids[i]);
+          this.carVisuals.set(ids[i], visual);
+        }
+        groups.push(visual.group);
+      } catch {
+        // A failed car falls back to its lazy load when selected.
+      }
+      onProgress?.(i + 1, total);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    // Warm each car alone: three.js keys programs by the scene's light count, so
+    // only a single car's headlight + underglow may be visible per render.
+    const prevVisibility = groups.map((group) => group.visible);
+    const added: THREE.Object3D[] = [];
+    try {
+      for (const group of groups) {
+        for (const other of groups) if (other !== group) other.visible = false;
+        const wasParented = !!group.parent;
+        group.visible = true;
+        if (!wasParented) {
+          this.scene.add(group);
+          added.push(group);
+        }
+        this.warmUpVisualBatch([group]);
+        if (!wasParented) this.scene.remove(group);
+      }
+    } finally {
+      groups.forEach((group, i) => {
+        group.visible = prevVisibility[i];
+      });
+      for (const group of added) this.scene.remove(group);
+    }
+  }
+
+  /** Render a batch of car groups once in the gameplay renderer to compile + upload them. */
+  private warmUpVisualBatch(groups: THREE.Object3D[]) {
+    if (!groups.length) return;
+    for (const group of groups) this.warmed.add(group);
+    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 60);
+    cam.position.set(4.2, 1.85, 5.0);
+    cam.lookAt(0, 0.6, 0);
+    try {
+      // Render to the canvas so three.js compiles the on-screen shader variants
+      // (tone mapping + sRGB output), not the off-screen render-target ones.
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, cam);
+    } catch (err) {
+      console.warn('Warm-up mobil gagal', err);
     }
   }
 
@@ -1192,10 +1268,9 @@ export class Game {
         this.showcaseBoxT = 2;
       }
       this.menu?.setCarFailed(false);
-      if (this.home) {
-        this.warmUpVisual(visual.group, false);
-        this.warmUpRacers();
-      }
+      // Every gameplay car is warmed behind the boot screen, so only a lazily
+      // loaded car still needs a compile here. Rivals are warmed on their own.
+      if (this.home) this.warmUpVisual(visual.group, false);
     } catch (err) {
       console.error(`Gagal memuat model mobil ${id}`, err);
       if (seq === this.carLoadSeq) {
