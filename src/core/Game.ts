@@ -1818,12 +1818,22 @@ ${parts[2]}   ${parts[3]}`;
         if (crossed >= 0) {
           const cp = this.track.checkpoints[crossed];
           const vel = r.vehicle.body.linvel();
-          const accepted = r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
-          if (accepted && (r.isPlayer || r === this.player2)) {
-            if (r.race.finished) this.audio.finish();
-            else if (crossed === 0) this.audio.lapComplete();
-            else this.audio.checkpoint();
-            if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
+          const vAlong = vel.x * cp.tangent.x + vel.z * cp.tangent.z;
+          const accepted = r.race.passCheckpoint(crossed, vAlong);
+          const crossedFinish = crossed === 0 && vAlong > 0.5;
+          const rescuedFinish = !accepted && crossedFinish && r.race.finishAtLine();
+          if (accepted || rescuedFinish) {
+            if (r.isPlayer || r === this.player2) {
+              if (r.race.finished) this.audio.finish();
+              else if (crossed === 0) this.audio.lapComplete();
+              else this.audio.checkpoint();
+              if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
+            }
+          } else if (!accepted && crossedFinish && r.race.phase === 'racing' && (r.isPlayer || r === this.player2)) {
+            // Missed an earlier gate this lap: go back to the last one taken instead of
+            // letting the racer loop forever without progress.
+            this.resetRacerToCheckpoint(r);
+            this.hud.flashNotice('Cekpoin terlewat — kembali ke cekpoin');
           }
         }
       }

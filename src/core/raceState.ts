@@ -133,6 +133,18 @@ export class RaceState {
     return true;
   }
 
+  /**
+   * Final-lap finish-line rescue: a racer who crossed the finish line forward on the last
+   * lap after missing a gate still finishes instead of being stuck in the racing phase.
+   */
+  finishAtLine(): boolean {
+    if (this.phase !== 'racing' || this.lap < this.totalLaps) return false;
+    this.lapTimes.push(this.lapTime);
+    if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
+    this.phase = 'finished';
+    return true;
+  }
+
   /** Text shown big in the middle of the screen, or null. */
   get centerMessage(): { text: string; kind: 'count' | 'go' } | null {
     if (this.phase === 'countdown') {
