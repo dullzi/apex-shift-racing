@@ -692,6 +692,34 @@ export function addTrackColliders(
     }
   }
 
+  // --- Outer safety wall ---------------------------------------------------
+  // A continuous second wall just outside the visual barriers: even if a corner
+  // segment leaves a seam, the car cannot leave the track corridor.
+  const safetyMargin = 2.2;
+  for (let i = 0; i < n; i++) {
+    const a = track.samples[i];
+    const next = track.samples[(i + 1) % n];
+    const dir = next.pos.clone().sub(a.pos);
+    const len = Math.hypot(dir.x, dir.z);
+    if (len < 0.01) continue;
+    const yaw = Math.atan2(dir.x, dir.z);
+    const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+    const offset = barrierOffsetAt(track, a.s) + safetyMargin;
+    const baseY = track.roadY ? (track.roadY[i] ?? a.pos.y) : a.pos.y;
+    for (const side of [-1, 1]) {
+      const cx = a.pos.x + right.x * side * offset;
+      const cz = a.pos.z + right.z * side * offset;
+      if (isBarrierGap(track, cx, cz)) continue;
+      const collider = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.45, 2.6, len / 2 + 0.6)
+          .setTranslation(cx, baseY + 2.0, cz)
+          .setRotation(colliderQuatYaw(yaw))
+          .setFriction(0.3),
+      );
+      surfaces.set(collider.handle, 'concrete');
+    }
+  }
+
   // --- Shortcut side barriers: run the whole gravel strip and trim the
   //     parts that lie inside the road, so both worlds' walls meet up. ----
   if (track.shortcut) {

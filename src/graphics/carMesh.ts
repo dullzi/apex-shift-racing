@@ -98,7 +98,9 @@ export function updateCarVisual(
   if (visual.glbWheels?.length) {
     for (let i = 0; i < visual.glbWheels.length; i++) {
       const w = visual.glbWheels[i];
-      _qSteer.setFromAxisAngle(_up, w.front ? vehicle.steerAngle : 0);
+      // Keep the visual steering lock inside the wheel arch so tyres never clip the fender.
+      const steer = w.front ? Math.max(-0.32, Math.min(0.32, vehicle.steerAngle)) : 0;
+      _qSteer.setFromAxisAngle(_up, steer);
       _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
       w.node.quaternion.copy(w.base).multiply(_qSteer).multiply(_qSpin);
     }

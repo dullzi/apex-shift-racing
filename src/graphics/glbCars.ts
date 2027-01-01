@@ -200,7 +200,8 @@ const WHEEL_ORDER: readonly (readonly [string, boolean])[] = [
 function buildWheelPivots(road: THREE.Group): void {
   road.updateMatrixWorld(true);
   const inv = road.matrixWorld.clone().invert();
-  const items: { mesh: THREE.Mesh; center: THREE.Vector3 }[] = [];
+  const items: { mesh: THREE.Mesh; center: THREE.Vector3; box: THREE.Box3 }[] = [];
+  const bodyBoxes: THREE.Box3[] = [];
   road.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -210,31 +211,51 @@ function buildWheelPivots(road: THREE.Group): void {
       if (WHEEL_SKIP_RE.test(name)) return;
       if (WHEEL_PART_RE.test(name)) matched = true;
     }
-    if (!matched) return;
-    const box = new THREE.Box3().setFromObject(mesh);
-    items.push({ mesh, center: box.getCenter(new THREE.Vector3()).applyMatrix4(inv) });
+    const box = new THREE.Box3().setFromObject(mesh).applyMatrix4(inv);
+    if (!matched) {
+      bodyBoxes.push(box);
+      return;
+    }
+    items.push({ mesh, center: box.getCenter(new THREE.Vector3()), box });
   });
   if (items.length < 4) return;
-  const groups = new Map<string, { center: THREE.Vector3; nodes: THREE.Mesh[] }>();
+  const groups = new Map<string, { center: THREE.Vector3; nodes: THREE.Mesh[]; box: THREE.Box3 }>();
   for (const it of items) {
     const key = (it.center.x < 0 ? 'L' : 'R') + (it.center.z >= 0 ? 'F' : 'B');
     let g = groups.get(key);
     if (!g) {
-      g = { center: new THREE.Vector3(), nodes: [] };
+      g = { center: new THREE.Vector3(), nodes: [], box: new THREE.Box3() };
       groups.set(key, g);
     }
     g.center.add(it.center);
+    g.box.union(it.box);
     g.nodes.push(it.mesh);
   }
   if (groups.size !== 4 || !WHEEL_ORDER.every(([key]) => groups.has(key))) return;
   road.updateMatrixWorld(true);
+  // Source models often model wheels slightly too wide/large for their arches; fit each
+  // wheel inside the body's side envelope so tyres never poke through a fender.
+  const WHEEL_FIT_SCALE = 0.93;
   for (const [key, front] of WHEEL_ORDER) {
     const g = groups.get(key)!;
+    const center = g.center.clone().multiplyScalar(1 / g.nodes.length);
+    const size = g.box.getSize(new THREE.Vector3());
+    const radius = Math.max(size.y, size.z) / 2;
+    let sideX = 0;
+    for (const bb of bodyBoxes) {
+      if (bb.max.z < g.box.min.z - radius * 0.5 || bb.min.z > g.box.max.z + radius * 0.5) continue;
+      if (bb.max.y < g.box.min.y || bb.min.y > g.box.max.y) continue;
+      sideX = Math.max(sideX, Math.abs(bb.min.x), Math.abs(bb.max.x));
+    }
+    const halfWidth = (size.x / 2) * WHEEL_FIT_SCALE;
+    const sign = center.x < 0 ? -1 : 1;
+    if (sideX > 0.1) center.x = sign * Math.min(Math.abs(center.x), Math.max(0.1, sideX - halfWidth - 0.015));
     const pivot = new THREE.Group();
     pivot.name = `WheelPivot_${key}`;
     pivot.userData.wheelPivot = true;
     pivot.userData.frontWheel = front;
-    pivot.position.copy(g.center).multiplyScalar(1 / g.nodes.length);
+    pivot.position.copy(center);
+    pivot.scale.setScalar(WHEEL_FIT_SCALE);
     road.add(pivot);
     pivot.updateMatrixWorld(true);
     for (const node of g.nodes) pivot.attach(node);

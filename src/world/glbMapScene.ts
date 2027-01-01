@@ -10,7 +10,7 @@ const loader = new GLTFLoader();
 
 const FOLIAGE_RE = /foliage|leaf|leaves|plant|grass|tree|bush|ivy/i;
 /** Mesh/node names that mark a real hazard prop or surface (used for collision/zone detection). */
-const HAZARD_NODE_RE = /^(WET_Puddle\d*|Puddle_\d+|Puddle\d+|Oil_\d+|WET_Oil|Detail_oil_?-?\d*|.*slick.*|Ramp_\d+|Barrel_\d+|Log_\d+)$/i;
+const HAZARD_NODE_RE = /^(WET_Puddle\d*|Puddle_\d+|Puddle\d+|Oil_\d+|WET_Oil|Detail\d*_oil_?-?\d*|.*slick.*|Ramp_\d+|Barrel_\d+|INST_barrel_[\d_-]+|Log_\d+)$/i;
 
 interface AmbientAnim {
   nodes: THREE.Object3D[];
