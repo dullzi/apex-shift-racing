@@ -486,6 +486,33 @@ export class Game {
     void task.finally(() => this.pendingLoads.delete(task));
   }
 
+  /**
+   * Startup preparation driven by the boot loading screen: every garage car model and
+   * the map scenes for the current tier are parsed, uploaded and cached up front so
+   * the Garage and Pilih Trek screens switch instantly with no loading gate.
+   */
+  async bootPrepare(onProgress?: (done: number, total: number, label: string) => void): Promise<void> {
+    const ids = CAR_CONFIGS.map((c) => c.id);
+    const tierIds = [...new Set([this.mapId, ...(trackTiers()[this.difficulty] ?? GLB_MAP_ORDER)])].filter((id) => glbMapDef(id));
+    const total = ids.length + tierIds.length;
+    onProgress?.(0, total, 'model mobil');
+    await this.menu.prepareGarageForBoot((done) => onProgress?.(Math.min(ids.length, done), total, 'model mobil'));
+    let done = ids.length;
+    onProgress?.(done, total, 'lintasan');
+    for (const id of tierIds) {
+      const def = glbMapDef(id);
+      if (def) {
+        try {
+          await this.acquireMapVisual(def);
+        } catch {
+          // A failed map retries lazily when selected.
+        }
+      }
+      done++;
+      onProgress?.(done, total, 'lintasan');
+    }
+  }
+
   /** Resolves once the first car, rivals and map finish loading (or fail). */
   async waitForAssets(): Promise<void> {
     for (let pass = 0; pass < 6 && this.pendingLoads.size; pass++) {
@@ -1376,7 +1403,7 @@ export class Game {
     const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
     this.mapVisualCache.set(def.id, visual);
     for (const [id, cachedVisual] of [...this.mapVisualCache]) {
-      if (this.mapVisualCache.size <= 3) break;
+      if (this.mapVisualCache.size <= 6) break;
       if (id === def.id || id === this.mapId) continue;
       this.mapVisualCache.delete(id);
       if (cachedVisual !== this.mapVisual) cachedVisual.dispose();

@@ -284,7 +284,7 @@ export function preloadGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 
     // Keep a small LRU of prebuilt scenes so hopping between track cards never
     // reparses the same GLB repeatedly.
     for (const [id, queued] of [...preloadCache]) {
-      if (preloadCache.size <= 3) break;
+      if (preloadCache.size <= 6) break;
       if (id === def.id) continue;
       preloadCache.delete(id);
       queued.then((visual) => visual.dispose()).catch(() => {});
