@@ -1,116 +1,132 @@
 # Neon Apex
 
-Game balap arcade 3D berbasis web yang berjalan di browser: **Vite + TypeScript + Three.js + Rapier**.
-Kamu balapan melawan 3 mobil AI (atau pemain kedua di mode 1 VS 1) di 16 sirkuit GLB dengan
-variasi waktu (siang / senja / malam), fisika kendaraan penuh, nitro, drift, kamera kabin, dan HUD
-lengkap.
+A 3D arcade racing game that runs in the browser: **Vite + TypeScript + Three.js + Rapier**.
+Race against 3 AI cars (or a second player in 1 VS 1 mode) across 16 GLB circuits with
+time-of-day variations (day / dusk / night), full vehicle physics, nitro, drifting, a cockpit
+camera, and a complete HUD.
 
-Semua kode, desain sirkuit, nama, dan UI dibuat sendiri. Model mobil dan peta memakai aset GLB
-pihak ketiga — lihat bagian [Lisensi & disclaimer aset](#lisensi--disclaimer-aset).
+All code, track designs, names, and UI are made by the project author. The car models are
+third-party GLB assets — see [Licenses & asset disclaimer](#licenses--asset-disclaimer).
 
-## Fitur
+## Screenshots
 
-- **Fisika kendaraan** — `DynamicRayCastVehicleController` (Rapier): setir peka kecepatan, drift
-  handbrake, downforce, drag, anti-terbalik, nitro, suspensi dan lompatan landai.
-- **8 mobil GLB** — Silver Lightning Concept, C 63 AMG DTM, AMG GT3, AMG GT Black Series, W17, SLK 55
-  AMG, Old Rusty, Stylized Street. Roda berputar dan berbelok sesuai kecepatan serta radius ban asli.
-- **16 sirkuit** — Alpine Village, Arctic Outpost, Coastal Highway, Desert Canyon, Dragon Citadel,
-  Dragon's Hoard, Harbor Terminal, Isekai Battlefield, Kyoto Old Town, Gunung Pass, Pantai Lengkap,
-  Quarry Labyrinth, Rainforest Circuit, Skyreach Sanctum, Sunken Dam, Times Square. Masing-masing
-  punya checkpoint, rintangan/hazard, jumlah lap, dan preset pencahayaan sendiri.
-- **Mode** — Balapan melawan AI (3 tingkat kesulitan, rubber band opsional), Time Trial, dan
-  1 VS 1 Versus (split screen, kontrol P1 & P2 bisa diatur ulang).
-- **Kamera** — 4 mode: Chase (dinamis mengikuti kecepatan/nitro), Chase Dekat, Kap Mesin, dan
-  Kokpit Pengendara; tahan `B` untuk lihat ke belakang. Panel HUD kanan atas menampilkan rival
-  terdekat di belakang.
-- **Tampilan** — bloom, environment map per tema, kabut, lampu jalan, partikel asap ban, bekas ban,
-  api nitro, efek kecepatan, dan kamera bergetar sesuai permukaan.
-- **Audio** — musik dan SFX mesin, dapat dimatikan dari pause menu atau tombol `M`.
+| Main menu | Garage |
+|---|---|
+| ![Main menu](docs/screenshots/menu.jpg) | ![Garage](docs/screenshots/garage.jpg) |
 
-## Menjalankan
+| Track select | Race (Harbor Terminal, night) |
+|---|---|
+| ![Track select](docs/screenshots/tracks.jpg) | ![Race](docs/screenshots/race.jpg) |
 
-Butuh Node.js 20 atau lebih baru dan npm.
+![Nitro boost](docs/screenshots/race-nitro.jpg)
+
+## Features
+
+- **Vehicle physics** — `DynamicRayCastVehicleController` (Rapier): speed-sensitive steering,
+  handbrake drift, downforce, drag, anti-rollover, nitro, suspension, and ramp jumps.
+- **8 GLB cars** — Silver Lightning Concept, C 63 AMG DTM, AMG GT3, AMG GT Black Series, W17,
+  SLK 55 AMG, Old Rusty, Stylized Street. Wheels spin and steer according to speed and each
+  tire's real radius.
+- **16 circuits** — Alpine Village, Arctic Outpost, Coastal Highway, Desert Canyon, Dragon
+  Citadel, Dragon's Hoard, Harbor Terminal, Isekai Battlefield, Kyoto Old Town, Gunung Pass,
+  Pantai Lengkap, Quarry Labyrinth, Rainforest Circuit, Skyreach Sanctum, Sunken Dam, Times
+  Square. Each has its own checkpoints, hazards, lap count, and lighting preset.
+- **Modes** — Race against AI (3 difficulty tiers, optional rubber band), Time Trial, and
+  1 VS 1 Versus (split screen, P1 and P2 controls can be rebound).
+- **Cameras** — 4 modes: Chase (dynamic, follows speed/nitro), Close Chase, Hood, and Driver
+  Cockpit; hold `B` to look back. The top-right HUD panel shows the nearest rival behind you.
+- **Graphics** — bloom, per-theme environment maps, fog, street lights, tire smoke particles,
+  tire marks, nitro flames, speed effects, and surface-dependent camera shake.
+- **Audio** — music and engine SFX, toggleable from the pause menu or with `M`.
+
+## Running
+
+Requires Node.js 20 or newer and npm.
 
 ```bash
 npm install
-npm run dev      # buka http://127.0.0.1:5173
-npm run build    # typecheck (tsc --noEmit) + bundle produksi ke dist/
-npm run preview  # menyajikan hasil build
+npm run dev      # open http://127.0.0.1:5173
+npm run build    # typecheck (tsc --noEmit) + production bundle to dist/
+npm run preview  # serve the build output
 ```
 
-Aset GLB disajikan dari folder `assets/` melalui `publicDir: 'assets'` di `vite.config.ts`, jadi
-folder itu harus ada saat build/deploy. Untuk host statis, unggah isi `dist/` bersama folder `assets/`.
+The GLB assets are served from the `assets/` folder via `publicDir: 'assets'` in
+`vite.config.ts`, so that folder must be present when building/deploying. For a static host,
+upload the contents of `dist/` together with the `assets/` folder.
 
-## Kontrol
+## Controls
 
-Kontrol dapat diubah di menu **✎ Customize Kontrol** (tersimpan otomatis di browser).
-Di mode 1 VS 1 kamu harus mengatur kontrol P1 dan P2 terlebih dahulu sebelum memilih mobil.
+Controls can be rebound in the **✎ Customize Kontrol** menu (saved automatically in the
+browser). In 1 VS 1 mode you must set up P1 and P2 controls before picking a car.
 
-| Tombol | Fungsi |
+| Key | Action |
 |---|---|
-| `↑` / `↓` / `←` / `→` | Gas / rem dan mundur / setir kiri / setir kanan (skema default) |
-| `W` `A` `S` `D` | Gas / kiri / rem / kanan (skema P1 di mode 1 VS 1) |
+| `↑` / `↓` / `←` / `→` | Throttle / brake and reverse / steer left / steer right (default scheme) |
+| `W` `A` `S` `D` | Throttle / left / brake / right (P1 scheme in 1 VS 1 mode) |
 | `Space` | Handbrake / drift (P2: `/`) |
-| `Shift` | Nitro — terisi dari drift (P2: `Shift Kanan`) |
-| `R` | Reset ke checkpoint terakhir (P2: `Ctrl Kanan`) |
-| `C` | Ganti kamera: Chase → Chase Dekat → Kap Mesin → Kokpit Pengendara (P2: `V`) |
-| `B` (tahan) | Lihat ke belakang dari kamera aktif |
-| `N` | Ganti peta saat balapan |
-| `M` | Suara on / off |
-| `P` | Mode Promo |
-| `Esc` | Pause — lanjutkan, ulangi, menu utama, ganti mode/kesulitan/mobil, rubber band |
-| `F3` | Panel diagnostik (GPU, draw call, permukaan tiap roda, FPS) |
+| `Shift` | Nitro — charges from drifting (P2: right `Shift`) |
+| `R` | Reset to the last checkpoint (P2: right `Ctrl`) |
+| `C` | Cycle camera: Chase → Close Chase → Hood → Driver Cockpit (P2: `V`) |
+| `B` (hold) | Look back from the active camera |
+| `N` | Switch map during a race |
+| `M` | Sound on / off |
+| `P` | Promo mode |
+| `Esc` | Pause — resume, restart, main menu, change mode/difficulty/car, rubber band |
+| `F3` | Diagnostics panel (GPU, draw calls, per-wheel surface, FPS) |
 
-Di menu: `←` `→` memilih, `Enter` konfirmasi, `1`–`8` memilih mobil, `Esc` kembali.
+In menus: `←` `→` select, `Enter` confirm, `1`–`8` pick a car, `Esc` back.
 
-## Alur permainan
+## Game flow
 
-Menu utama → pilih mode → pilih mobil → pilih peta → pilih kesulitan → countdown 3-2-1-GO →
-balapan sesuai jumlah lap → layar hasil (urutan, waktu total, lap terbaik, tombol Ulang).
-Peringatan **SALAH ARAH** muncul bila mobil melaju berlawanan arah, dan mobil otomatis dikembalikan
-ke checkpoint terakhir ("Kembali ke lintasan") bila keluar sirkuit terlalu lama.
+Main menu → pick mode → pick car → pick map → pick difficulty → 3-2-1-GO countdown → race for
+the set number of laps → results screen (position, total time, best lap, Retry button). A
+**SALAH ARAH** (wrong way) warning appears when driving against the track direction, and the
+car is returned to the last checkpoint ("Kembali ke lintasan") if it leaves the circuit for too
+long.
 
-### Permukaan & fisika
+### Surfaces & physics
 
-Nilai permukaan ada di `src/world/surfaces.ts` (satu-satunya sumber): aspal (grip 1.00),
-beton (0.95), aspal basah (0.65), kerikil (0.55), rumput (0.45). Grip dipakai per roda dengan
-perataan eksponensial, dan tiap permukaan punya hambatan gelinding serta guncangan kamera sendiri.
+Surface values live in `src/world/surfaces.ts` (the single source of truth): asphalt (grip
+1.00), concrete (0.95), wet asphalt (0.65), gravel (0.55), grass (0.45). Grip is applied per
+wheel with exponential smoothing, and each surface has its own rolling resistance and camera
+shake.
 
-### AI lawan
+### AI opponents
 
-`src/ai/AiDriver.ts` memakai `Vehicle` yang sama dengan pemain tanpa teleport: racing line dari
-kelengkungan lintasan, kecepatan target berdasarkan grip permukaan dan deselerasi rem terukur,
-menyalip/menghindari, serta tiga gaya (agresif, stabil, hati-hati).
+`src/ai/AiDriver.ts` uses the same `Vehicle` as the player, with no teleporting: racing lines
+from track curvature, target speeds based on surface grip and measured braking deceleration,
+overtaking/avoidance, and three styles (aggressive, steady, cautious).
 
-## Struktur proyek
+## Project structure
 
 ```
-index.html            halaman game
-maps-demo.html        demo lingkungan peta (3D showcase)
-assets/cars/          8 model mobil GLB
-assets/cars/maps/     16 peta GLB + json_py/config pendukung
-src/core/             Game loop, input, kontrol, state balapan
-src/vehicle/          Fisika kendaraan (Vehicle.ts, config.ts)
-src/world/            Lintasan, permukaan, peta GLB, tema, hazard
-src/graphics/         Model mobil, kamera, efek, bloom, kabin
-src/ai/               Pengemudi AI, pengereman, klasemen
-src/ui/               Menu, HUD, garage, preview
-src/audio/            Musik & SFX
-scripts/              Test headless (tsx) dan smoke test browser (playwright-core)
+index.html            game page
+maps-demo.html        map environment demo (3D showcase)
+assets/cars/          8 GLB car models
+assets/cars/maps/     16 map GLBs + supporting json_py configs/generators
+src/core/             Game loop, input, controls, race state
+src/vehicle/          Vehicle physics (Vehicle.ts, config.ts)
+src/world/            Track, surfaces, GLB maps, themes, hazards
+src/graphics/         Car models, camera, effects, bloom, cockpit
+src/ai/               AI drivers, braking, standings
+src/ui/               Menus, HUD, garage, preview
+src/audio/            Music & SFX
+scripts/              Headless tests (tsx) and browser smoke tests (playwright-core)
+docs/screenshots/     Screenshots used in this README
 ```
 
-## Tes
+## Tests
 
 ```bash
-npm test                # rangkaian test headless: fisika, lintasan, permukaan, nitro,
-                        # landai, gain, hazard, checkpoint, jump, regresi
-npm run simtest         # fisika mobil di aspal
-npm run tracktest       # logika lap + autopilot
-npm run aitest          # simulasi 20 balapan AI
-npm run build           # typecheck + build produksi
+npm test                # headless test suite: physics, track, surfaces, nitro,
+                        # ramps, gains, hazards, checkpoints, jumps, regression
+npm run simtest         # car physics on asphalt
+npm run tracktest       # lap logic + autopilot
+npm run aitest          # 20-race AI simulation
+npm run build           # typecheck + production build
 ```
 
-Smoke test browser (butuh Chrome lokal dan dev server berjalan):
+Browser smoke tests (require a local Chrome and a running dev server):
 
 ```bash
 node scripts/smoke-race.mjs
@@ -118,20 +134,24 @@ node scripts/smoke-ai.mjs
 node scripts/smoke-surface.mjs
 ```
 
-## Lisensi & disclaimer aset
+## Licenses & asset disclaimer
 
-- **Kode game** di repositori ini adalah karya sendiri.
-- **Model mobil GLB** (`assets/cars/cars/`) dan **peta GLB** (`assets/cars/maps/`) adalah aset
-  pihak ketiga yang diunduh dari sumber publik dan **digunakan hanya untuk keperluan
-  non-komersial** (proyek hobi/demo/riset). Masing-masing aset tetap milik pembuatnya dan tunduk
-  pada lisensi aslinya.
-- Nama merek, logo, dan desain mobil yang muncul (Mercedes-Benz, AMG, Skyline/Silver Lightning,
-  dan lainnya) adalah merek dagang pemilik masing-masing dan **tidak berafiliasi, disponsori, atau
-  didukung** oleh pembuat game ini. Penggunaan di sini murni referensi visual untuk demo
-  non-komersial.
-- Jika kamu ingin memakai proyek ini secara komersial, **ganti** model mobil dan peta dengan aset
-  yang lisensinya mengizinkan penggunaan komersial, atau dapatkan izin dari pemilik aset.
-- Jika kamu adalah pemilik aset dan ingin asetmu dihapus, buka issue di repositori ini dan aset
-  akan diturunkan.
+- **Game code** in this repository is original work by the project author.
+- **Maps / tracks** — the track GLB files (`assets/cars/maps/*.glb`) and their configs and
+  generator scripts (`assets/cars/maps/json_py/`) are **original work made for this project**
+  by the author (built with the help of AI agents). They are not third-party assets and are not
+  subject to the car-model asset restrictions below.
+- **Car models** — the GLB files in `assets/cars/cars/` are **third-party, license-free assets**
+  downloaded from public sources and are used **for non-commercial purposes only**
+  (hobby/demo/research project). Each asset remains the property of its original creator and is
+  subject to its own license. Do not sell or use them commercially.
+- Brand names, logos, and car designs shown (Mercedes-Benz, AMG, Skyline/Silver Lightning, and
+  others) are trademarks of their respective owners, and this project is **not affiliated with,
+  sponsored by, or endorsed by** them. Their use here is purely as visual reference for a
+  non-commercial demo.
+- If you want to use this project commercially, **replace** the car models with assets whose
+  licenses allow commercial use, or obtain permission from the asset owners.
+- If you are an asset owner and want your asset removed, open an issue in this repository and
+  it will be taken down.
 
-Game ini tidak berafiliasi dengan game balap mana pun yang sudah ada.
+This game is not affiliated with any existing racing game.
