@@ -161,7 +161,11 @@
   opacity: 0.62;
 }
 
-.menu-item:hover,
+.menu-item:hover {
+  opacity: 0.86;
+  color: #fff;
+}
+
 .menu-item.kbd-focus,
 .menu-item.selected {
   opacity: 1;
@@ -171,7 +175,6 @@
   color: #fff;
 }
 
-.menu-item:hover::after,
 .menu-item.kbd-focus::after,
 .menu-item.selected::after {
   content: '';
