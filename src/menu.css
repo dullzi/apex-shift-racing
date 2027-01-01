@@ -2148,3 +2148,38 @@
 .menu-screen[data-screen="cars"].garage-loading-on .menu-actions-row {
   display: none;
 }
+
+/* --- pre-race audio indicator --- */
+.audio-indicator {
+  position: absolute;
+  right: 52px;
+  bottom: 64px;
+  z-index: 5;
+  padding: 5px 12px;
+  border: 1px solid rgba(245, 245, 245, 0.25);
+  border-left: 3px solid var(--accent);
+  background: rgba(10, 10, 12, 0.72);
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 10px;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(6px);
+  transform: skewX(-10deg);
+}
+
+.audio-indicator:hover {
+  border-color: var(--paper);
+  background: rgba(245, 245, 245, 0.08);
+}
+
+@media (max-width: 1100px) {
+  .audio-indicator {
+    right: 28px;
+    bottom: 54px;
+  }
+}
