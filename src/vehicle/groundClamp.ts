@@ -10,6 +10,12 @@ export interface GroundProbeState {
   hit: boolean;
 }
 
+/** Small safety gap between the chassis bottom and the road for the hard floor clamp. */
+export const CHASSIS_FLOOR_MARGIN = 0.04;
+
+/** Bumper-height ceiling (tyre clearance 0.72 + 0.10) when a car is pressed against another car. */
+const CLIMB_CAP_ABOVE_GROUND = 0.82;
+
 const _quat = new THREE.Quaternion();
 const _forward = new THREE.Vector3();
 const _right = new THREE.Vector3();
@@ -94,4 +100,32 @@ export function clampVehicleToGround(
   const lv = body.linvel();
   if (lv.y < 0) body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true);
   return true;
+}
+
+
+/**
+ * Cars must bump each other bumper-to-bumper instead of riding up and over. A box-box
+ * contact between a pitched chassis and another car can impart an upward kick, so when
+ * a car touches another car its upward speed is capped and its body stays at bumper
+ * height above the road.
+ */
+export function preventVehicleClimb(
+  world: RAPIER.World,
+  entries: ReadonlyArray<{ body: RAPIER.RigidBody; collider: RAPIER.Collider; ground: GroundProbeState }>,
+): void {
+  if (entries.length < 2) return;
+  const handles = new Set(entries.map((e) => e.collider.handle));
+  for (const e of entries) {
+    let touchingCar = false;
+    world.contactPairsWith(e.collider, (other) => {
+      if (handles.has(other.handle)) touchingCar = true;
+    });
+    if (!touchingCar) continue;
+    const v = e.body.linvel();
+    if (v.y > 0.4) e.body.setLinvel({ x: v.x, y: 0.4, z: v.z }, true);
+    if (!e.ground.hit) continue;
+    const capY = e.ground.groundY + CLIMB_CAP_ABOVE_GROUND;
+    const p = e.body.translation();
+    if (p.y > capY) e.body.setTranslation({ x: p.x, y: capY, z: p.z }, true);
+  }
 }

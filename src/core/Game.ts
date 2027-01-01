@@ -40,6 +40,7 @@ import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { HazardManager } from '../world/hazardPhysics';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
+import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb } from '../vehicle/groundClamp';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
 import { scheduleIdle, whenIdle } from './preloadQueue';
 import { trackTiers } from '../ui/trackTiers';
@@ -1703,6 +1704,7 @@ ${parts[2]}   ${parts[3]}`;
       }
       this.world.step();
       this.clampRacersToGround();
+      this.preventCarClimb();
     }
     if (this.hazards) {
       this.hazards.updateRamps(this.racers, this.hazardTime);
@@ -1750,8 +1752,20 @@ ${parts[2]}   ${parts[3]}`;
    */
   private clampRacersToGround() {
     for (const r of this.racers) {
-      clampVehicleToGround(this.world, r.vehicle.body, r.vehicle.wheelPositions, this.surfaces, r.ground, BODY_ORIGIN_HEIGHT);
+      clampVehicleToGround(this.world, r.vehicle.body, r.vehicle.wheelPositions, this.surfaces, r.ground, r.vehicle.config.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
     }
+  }
+
+  /**
+   * Cars must bump each other bumper-to-bumper, never ride up and over. A box-box
+   * contact between a pitched chassis and another car can point upward, launching one
+   * car onto the other; cap that vertical kick and keep the body at bumper height.
+   */
+  private preventCarClimb() {
+    preventVehicleClimb(
+      this.world,
+      this.racers.map((r) => ({ body: r.vehicle.body, collider: r.vehicle.collider, ground: r.ground })),
+    )
   }
 
   /** Safety net: if the player ever ends up outside the barriers, put it back on the road. */
