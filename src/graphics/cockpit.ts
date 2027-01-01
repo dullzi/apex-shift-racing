@@ -29,6 +29,8 @@ function box(
  */
 export class Cockpit {
   readonly group = new THREE.Group();
+  /** Kept outside the group so its light stays counted in the scene even when the interior is hidden. */
+  readonly cabinLight = new THREE.PointLight(0xa8c8ff, 0.55, 3.2, 2);
   private wheel = new THREE.Group();
   private displayCanvas: HTMLCanvasElement;
   private displayCtx: CanvasRenderingContext2D;
@@ -139,9 +141,7 @@ export class Cockpit {
     this.group.add(hoodTrim);
 
     // Soft cabin fill light so the dark interior reads against the night scene.
-    const cabinLight = new THREE.PointLight(0xa8c8ff, 0.55, 3.2, 2);
-    cabinLight.position.set(0.1, 0.3, 0.25);
-    this.group.add(cabinLight);
+    this.cabinLight.position.set(0.1, 0.3, 0.25);
   }
 
   private buildWheel() {

@@ -1015,17 +1015,28 @@ export class Game {
       this.mapVisual?.update(0.2, performance.now() / 1000, this.player.renderPos);
       const postWarm = this.createPostWarmGroup();
       if (postWarm) this.scene.add(postWarm.group);
-      await Promise.race([
-        (async () => {
-          await this.compileGroupsAsync([this.scene], this.cameraRig.camera);
-          // The final output pass draws to the canvas (tone mapping + sRGB) while the
-          // intermediate passes draw into a render target: compile both variants.
-          if (postWarm && this.quality === 'high') {
-            await this.compileGroupsAsync([postWarm.group], this.cameraRig.camera, true);
-          }
-        })(),
-        new Promise<void>((resolve) => setTimeout(resolve, 25000)),
-      ]);
+      // The cockpit interior is built in camera space and normally hidden, so its
+      // materials would only link on the first C press mid-race (multi-second freeze).
+      // Show it while compiling here so every camera mode's shaders are ready up front.
+      const cockpitGroups = [this.cameraRig, this.cameraRig2]
+        .filter((rig): rig is CameraRig => !!rig)
+        .map((rig) => rig.cockpit.group);
+      for (const group of cockpitGroups) group.visible = true;
+      try {
+        await Promise.race([
+          (async () => {
+            await this.compileGroupsAsync([this.scene], this.cameraRig.camera);
+            // The final output pass draws to the canvas (tone mapping + sRGB) while the
+            // intermediate passes draw into a render target: compile both variants.
+            if (postWarm && this.quality === 'high') {
+              await this.compileGroupsAsync([postWarm.group], this.cameraRig.camera, true);
+            }
+          })(),
+          new Promise<void>((resolve) => setTimeout(resolve, 25000)),
+        ]);
+      } finally {
+        for (const group of cockpitGroups) group.visible = false;
+      }
       postWarm?.dispose();
       if (task !== this.loadingOverlayTask) {
         this.releaseCompileHold();

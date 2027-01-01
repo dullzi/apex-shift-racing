@@ -20,6 +20,7 @@
     "hazardtest": "tsx scripts/hazardtest.ts",
     "regressiontest": "tsx scripts/regressiontest.ts",
     "blackscreentest": "node scripts/blackscreentest.mjs",
+    "camtest": "node scripts/camtest.mjs",
     "resettest": "tsx scripts/resettest.ts",
     "jumptest": "tsx scripts/jumptest.ts"
   },

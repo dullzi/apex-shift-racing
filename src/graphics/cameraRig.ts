@@ -46,6 +46,7 @@ export class CameraRig {
     this.camera.position.set(0, 6, -12);
     this.cockpit = new Cockpit();
     this.camera.add(this.cockpit.group);
+    this.camera.add(this.cockpit.cabinLight);
   }
 
   cycle() {
