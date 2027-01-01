@@ -20,8 +20,9 @@ pihak ketiga — lihat bagian [Lisensi & disclaimer aset](#lisensi--disclaimer-a
   punya checkpoint, rintangan/hazard, jumlah lap, dan preset pencahayaan sendiri.
 - **Mode** — Balapan melawan AI (3 tingkat kesulitan, rubber band opsional), Time Trial, dan
   1 VS 1 Versus (split screen, kontrol P1 & P2 bisa diatur ulang).
-- **Kamera** — Chase, kap mesin, dalam kabin, dan tombol tahan untuk lihat ke belakang; panel HUD
-  kanan atas menampilkan rival terdekat di belakang.
+- **Kamera** — 4 mode: Chase (dinamis mengikuti kecepatan/nitro), Chase Dekat, Kap Mesin, dan
+  Kokpit Pengendara; tahan `B` untuk lihat ke belakang. Panel HUD kanan atas menampilkan rival
+  terdekat di belakang.
 - **Tampilan** — bloom, environment map per tema, kabut, lampu jalan, partikel asap ban, bekas ban,
   api nitro, efek kecepatan, dan kamera bergetar sesuai permukaan.
 - **Audio** — musik dan SFX mesin, dapat dimatikan dari pause menu atau tombol `M`.
@@ -42,7 +43,8 @@ folder itu harus ada saat build/deploy. Untuk host statis, unggah isi `dist/` be
 
 ## Kontrol
 
-Kontrol dapat diubah di menu **Kontrol** (disimpan di localStorage browser).
+Kontrol dapat diubah di menu **✎ Customize Kontrol** (tersimpan otomatis di browser).
+Di mode 1 VS 1 kamu harus mengatur kontrol P1 dan P2 terlebih dahulu sebelum memilih mobil.
 
 | Tombol | Fungsi |
 |---|---|
@@ -51,7 +53,7 @@ Kontrol dapat diubah di menu **Kontrol** (disimpan di localStorage browser).
 | `Space` | Handbrake / drift (P2: `/`) |
 | `Shift` | Nitro — terisi dari drift (P2: `Shift Kanan`) |
 | `R` | Reset ke checkpoint terakhir (P2: `Ctrl Kanan`) |
-| `C` | Ganti kamera: Chase → Kap Mesin → Dalam Kabin (P2: `V`) |
+| `C` | Ganti kamera: Chase → Chase Dekat → Kap Mesin → Kokpit Pengendara (P2: `V`) |
 | `B` (tahan) | Lihat ke belakang dari kamera aktif |
 | `N` | Ganti peta saat balapan |
 | `M` | Suara on / off |
