@@ -76,6 +76,7 @@ function rotateByQuat(v: { x: number; y: number; z: number }, q: Quat) {
 
 export class Vehicle {
   readonly body: RAPIER.RigidBody;
+  readonly collider: RAPIER.Collider;
   readonly controller: RAPIER.DynamicRayCastVehicleController;
   readonly config: VehicleConfig;
 
@@ -144,7 +145,7 @@ export class Vehicle {
         .setCcdEnabled(true),
     );
 
-    world.createCollider(
+    this.collider = world.createCollider(
       RAPIER.ColliderDesc.cuboid(c.chassis.halfWidth, c.chassis.halfHeight, c.chassis.halfLength)
         .setMass(c.chassis.mass)
         .setFriction(0.25)
