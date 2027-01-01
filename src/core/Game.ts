@@ -46,6 +46,7 @@ import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { SpeedFeel, speedFeelTarget } from '../graphics/speedFeel';
 import { RaceState } from './raceState';
 import { Input } from './input';
+import { Controls } from './controls';
 import { Hud, type RaceView, type RearCarInfo } from '../ui/hud';
 import { AudioEngine } from '../audio/audio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
@@ -191,7 +192,8 @@ export class Game {
   private celebrationFx: CelebrationFx | null = null;
   readonly effects: DriveEffects;
   readonly cameraRig: CameraRig;
-  readonly input = new Input();
+  readonly controls = new Controls();
+  readonly input = new Input(this.controls);
   readonly hud: Hud;
   readonly audio: AudioEngine;
   readonly promo: PromoMode;
@@ -316,6 +318,7 @@ export class Game {
     this.autoExposure = new AutoExposure(this.renderer);
 
     this.hud = new Hud(this.track);
+    this.hud.initPauseRebind(this.controls, () => this.input.clear());
     this.audio = new AudioEngine();
     this.hud.setGpu(gpuName);
     this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
@@ -340,6 +343,12 @@ export class Game {
     this.readAllTransforms(true);
     this.updateStandings();
 
+    this.hud.setControlHints(this.controls.get('solo'));
+    this.hud.setVersusKeys(this.controls.get('p1'), this.controls.get('p2'));
+    this.controls.onChange = () => {
+      this.hud.setControlHints(this.controls.get('solo'));
+      this.hud.setVersusKeys(this.controls.get('p1'), this.controls.get('p2'));
+    };
     this.menu = new MenuFlow(lobby, {
       onStart: () => this.startRaceFromMenu(),
       onStartVersus: (car1, car2) => {
@@ -357,7 +366,8 @@ export class Game {
         void this.enterPromo();
       },
       onUiClick: () => this.audio.uiClick(),
-    });
+      onCaptureKey: () => this.input.clear(),
+    }, this.controls);
     this.promo = new PromoMode(this.renderer);
     this.promo.onFinished = () => this.exitPromo();
     document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
@@ -589,6 +599,7 @@ export class Game {
   private setPaused(paused: boolean) {
     if (this.paused === paused) return;
     this.paused = paused;
+    if (paused) this.hud.setPauseRebindSchemes(this.versus ? ['p1', 'p2'] : ['solo']);
     this.hud.setPaused(paused);
     this.audio.setPaused(paused);
     this.audio.uiClick();
@@ -1545,9 +1556,9 @@ ${parts[2]}   ${parts[3]}`;
       if (locked) {
         input = NEUTRAL_INPUT;
       } else if (this.player2 && r === this.player2) {
-        input = this.input.vehicleInput(2);
+        input = this.input.vehicleInput('p2');
       } else if (r.isPlayer) {
-        input = this.input.vehicleInput(1);
+        input = this.input.vehicleInput(this.versus ? 'p1' : 'solo');
       } else {
         const others = snap.filter((_, j) => j !== i);
         const rb = this.rubberBand && this.mode === 'race' ? this.rubberBandFor(r) : 1;
@@ -1910,7 +1921,7 @@ ${parts[2]}   ${parts[3]}`;
     this.hud.setLookingBack(this.cameraRig.lookingBack);
     this.hud.updateRear(this.buildRearInfo(), this.mode === 'race' || this.cameraRig.lookingBack);
     this.hud.update(this.vehicle.telemetry);
-    const playerInput = this.input.vehicleInput();
+    const playerInput = this.input.vehicleInput(this.versus ? 'p1' : 'solo');
     const impact = !this.paused && this.race.phase === 'racing' && !this.player.braking && speedNow > 4 && decel > 10
       ? Math.min(1, (decel - 10) / 30)
       : 0;
@@ -1927,7 +1938,7 @@ ${parts[2]}   ${parts[3]}`;
     if (this.versus && this.player2) {
       const p2 = this.player2;
       const t2 = p2.vehicle.telemetry;
-      const p2Input = this.input.vehicleInput(2);
+      const p2Input = this.input.vehicleInput('p2');
       const p2Decel = dt > 1e-4 && !this.paused ? (this.p2LastSpeed - t2.signedSpeed) / dt : 0;
       this.p2LastSpeed = t2.signedSpeed;
       const p2Impact = !this.paused && p2.race.phase === 'racing' && !p2.braking && t2.signedSpeed > 4 && p2Decel > 10

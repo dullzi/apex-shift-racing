@@ -1,3 +1,4 @@
+import { CONTROL_ACTIONS, keyLabel, type ControlAction, type Controls, type KeyMap, type SchemeName } from '../core/controls';
 import type { VehicleTelemetry } from '../vehicle/Vehicle';
 import { formatRaceTime, type RaceState } from '../core/raceState';
 import type { TrackData } from '../world/track';
@@ -171,7 +172,9 @@ export class Hud {
   private rpm = el('hud-rpm');
   private gear = el('hud-gear');
   private nitro = el('hud-nitro');
-  private nitroTag = document.querySelector('.nitro-tag') as HTMLElement;
+  private nitroTag = el('hud-nitro-tag');
+  private nitroKeyLabel = 'SHIFT';
+  private pauseGrid = el('pause-controls-grid');
   private hudRoot = el('hud');
   private soundChip = el('hud-sound');
   private camera = el('hud-camera');
@@ -208,6 +211,13 @@ export class Hud {
   private pauseMeta = el('pause-meta');
   private pauseHelp = el('pause-help');
   private pauseControls = el('pause-controls');
+  private pauseRebind = el('pause-rebind');
+  private pauseRebindBody = el('pause-rebind-body');
+  private pauseCustomize = el('pause-customize');
+  private controlsRef: Controls | null = null;
+  private pauseCapture: { scheme: SchemeName; action: ControlAction } | null = null;
+  private pauseCaptureClear: (() => void) | null = null;
+  private pauseSchemes: SchemeName[] = ['solo'];
   private minimap: Minimap;
   private mapP1: Minimap | null = null;
   private mapP2: Minimap | null = null;
@@ -273,6 +283,76 @@ export class Hud {
     this.pauseMeta.textContent = text;
   }
 
+  /** In-race pause panel rebind UI, sharing the same Controls store as the menu. */
+  initPauseRebind(controls: Controls, onCaptureKey: () => void) {
+    this.controlsRef = controls;
+    this.pauseCaptureClear = onCaptureKey;
+    this.pauseCustomize.addEventListener('click', () => {
+      const open = this.pauseRebind.classList.toggle('hidden') === false;
+      this.pauseCustomize.classList.toggle('active', open);
+      if (open) {
+        this.pauseControls.classList.add('hidden');
+        this.pauseHelp.classList.remove('active');
+        this.pauseHelp.textContent = 'Kontrol';
+      }
+      this.pauseCapture = null;
+      this.renderPauseRebind();
+    });
+    this.pauseRebindBody.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-pbind], [data-preset]');
+      if (!target || !this.controlsRef) return;
+      if (target.dataset.preset) {
+        this.controlsRef.reset(target.dataset.preset as SchemeName);
+        this.pauseCapture = null;
+      } else {
+        const [scheme, action] = target.dataset.pbind!.split(':') as [SchemeName, ControlAction];
+        this.pauseCapture = { scheme, action };
+        (document.activeElement as HTMLElement | null)?.blur();
+      }
+      this.renderPauseRebind();
+    });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.pauseCapture || this.pause.classList.contains('hidden')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.pauseCaptureClear?.();
+        const { scheme, action } = this.pauseCapture;
+        this.pauseCapture = null;
+        if (e.code !== 'Escape' && this.controlsRef) this.controlsRef.bind(scheme, action, e.code);
+        this.renderPauseRebind();
+      },
+      true,
+    );
+  }
+
+  setPauseRebindSchemes(schemes: SchemeName[]) {
+    this.pauseSchemes = schemes;
+    this.pauseCapture = null;
+    this.renderPauseRebind();
+  }
+
+  private renderPauseRebind() {
+    const controls = this.controlsRef;
+    if (!controls) return;
+    const labelFor = (scheme: SchemeName) => (scheme === 'solo' ? 'VS AI' : scheme === 'p1' ? '1 VS 1 · P1' : '1 VS 1 · P2');
+    this.pauseRebindBody.innerHTML = this.pauseSchemes
+      .map((scheme) => {
+        const map = controls.get(scheme);
+        const rows = CONTROL_ACTIONS.map(({ action, label }) => {
+          const capturing = this.pauseCapture?.scheme === scheme && this.pauseCapture?.action === action;
+          return `<button type="button" class="rebind-row${capturing ? ' capturing' : ''}" data-pbind="${scheme}:${action}">
+            <span class="rb-action">${label}</span>
+            <kbd class="rb-key">${capturing ? 'Tekan tombol…' : keyLabel(map[action])}</kbd>
+          </button>`;
+        }).join('');
+        return `<div class="pause-rebind-scheme"><span>${labelFor(scheme)}</span><button type="button" class="btn ghost pause-rebind-reset" data-preset="${scheme}">↺ Reset Default</button></div>
+          <div class="pause-rebind-grid">${rows}</div>`;
+      })
+      .join('');
+  }
+
   setPositionVisible(visible: boolean) {
     this.posCell.classList.toggle('hidden', !visible);
   }
@@ -331,7 +411,7 @@ export class Hud {
     if (t.nitroActive !== this.lastNitroActive) {
       this.nitro.classList.toggle('active', t.nitroActive);
       this.hudRoot.classList.toggle('nitro-on', t.nitroActive);
-      this.nitroTag.textContent = t.nitroActive ? 'NOS' : 'SHIFT';
+      this.nitroTag.textContent = t.nitroActive ? 'NOS' : this.nitroKeyLabel;
       this.lastNitroActive = t.nitroActive;
     }
 
@@ -476,6 +556,49 @@ export class Hud {
     this.carName.textContent = label;
   }
 
+  /** Keeps the nitro tag and pause-panel key hints in sync with the solo/vs-AI mapping. */
+  setControlHints(map: KeyMap) {
+    this.nitroKeyLabel = keyLabel(map.nitro).toUpperCase();
+    if (!this.lastNitroActive) this.nitroTag.textContent = this.nitroKeyLabel;
+    const rows: Array<[string, string[]]> = CONTROL_ACTIONS.map(({ action, label }) => [label, [map[action]]]);
+    rows.push(
+      ['Ganti kamera', ['KeyC']],
+      ['Tahan lihat belakang', ['KeyB']],
+      ['Suara on / off', ['KeyM']],
+      ['Mode Promo', ['KeyP']],
+      ['Ganti peta', ['KeyN']],
+      ['Reset checkpoint', ['KeyR']],
+      ['Jeda / lanjut', ['Escape']],
+    );
+    this.pauseGrid.replaceChildren(
+      ...rows.map(([label, codes]) => {
+        const row = document.createElement('div');
+        row.className = 'pc-row';
+        const keys = document.createElement('span');
+        keys.className = 'keys';
+        for (const code of codes) {
+          const kbd = document.createElement('kbd');
+          kbd.textContent = keyLabel(code);
+          keys.appendChild(kbd);
+        }
+        const text = document.createElement('span');
+        text.textContent = label;
+        row.append(keys, text);
+        return row;
+      }),
+    );
+  }
+
+  /** Split-screen hint lines under each P1/P2 panel. */
+  setVersusKeys(p1: KeyMap, p2: KeyMap) {
+    const line = (map: KeyMap) =>
+      `Gas ${keyLabel(map.throttle)} · Rem ${keyLabel(map.brake)} · Kiri ${keyLabel(map.left)} · Kanan ${keyLabel(map.right)} · Nitro ${keyLabel(map.nitro)} · Drift ${keyLabel(map.drift)}`;
+    const a = document.getElementById('vs-p1-keys');
+    const b = document.getElementById('vs-p2-keys');
+    if (a) a.textContent = line(p1);
+    if (b) b.textContent = line(p2);
+  }
+
   setCarLoading(loading: boolean) {
     const node = el('hud-car-loading');
     node.classList.toggle('hidden', !loading);
@@ -499,6 +622,9 @@ export class Hud {
       this.pauseControls.classList.add('hidden');
       this.pauseHelp.classList.remove('active');
       this.pauseHelp.textContent = 'Kontrol';
+      this.pauseRebind.classList.add('hidden');
+      this.pauseCustomize.classList.remove('active');
+      this.pauseCapture = null;
     }
   }
 

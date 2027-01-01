@@ -113,7 +113,7 @@
         <div class="meter-row">
           <div class="meter-label">NITRO</div>
           <div class="meter"><div id="hud-nitro" class="meter-fill nitro"></div></div>
-          <div class="nitro-tag">SHIFT</div>
+          <div class="nitro-tag" id="hud-nitro-tag">SHIFT</div>
         </div>
       </div>
 
@@ -126,25 +126,19 @@
             </div>
             <div class="pause-meta" id="pause-meta">Balapan · Normal</div>
           </div>
+          <div class="pause-rebind hidden" id="pause-rebind">
+            <div class="pause-block-head"><span>CUSTOMIZE KONTROL</span><span>Klik aksi lalu tekan tombol · Esc batal</span></div>
+            <div class="pause-rebind-body" id="pause-rebind-body"></div>
+          </div>
           <div class="pause-controls hidden" id="pause-controls">
             <div class="pause-block-head"><span>KONTROL</span><span>Tekan tombol lagi untuk tutup</span></div>
-            <div class="pause-controls-grid">
-              <div class="pc-row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Gas · belok · rem</span></div>
-              <div class="pc-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
-              <div class="pc-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
-              <div class="pc-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera</span></div>
-              <div class="pc-row"><span class="keys"><kbd>B</kbd></span><span>Tahan untuk lihat ke belakang</span></div>
-              <div class="pc-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
-              <div class="pc-row"><span class="keys"><kbd>P</kbd></span><span>Mode Promo · trailer sinematik</span></div>
-              <div class="pc-row"><span class="keys"><kbd>N</kbd></span><span>Ganti peta</span></div>
-              <div class="pc-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
-              <div class="pc-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
-            </div>
+            <div class="pause-controls-grid" id="pause-controls-grid"></div>
           </div>
           <div class="pause-actions">
             <button id="pause-resume" class="btn primary" type="button">▶ Lanjutkan</button>
             <button id="pause-restart" class="btn" type="button">↻ Ulangi Balapan</button>
             <button id="pause-help" class="btn" type="button">Kontrol</button>
+            <button id="pause-customize" class="btn" type="button">✎ Customize Kontrol</button>
             <button id="pause-quality" class="btn" type="button">⚙ Kualitas Grafis: Otomatis</button>
             <button id="pause-home" class="btn ghost" type="button">Menu Utama</button>
           </div>
@@ -198,12 +192,14 @@
         <div class="vs-speed"><span id="vs-p1-speed">0</span><span class="vs-unit">KM/JAM</span><span class="vs-gear" id="vs-p1-gear">1</span></div>
         <div class="vs-meta"><span>POS <b id="vs-p1-pos">1</b></span><span>LAP <b id="vs-p1-lap">1/3</b></span><span>WAKTU <b id="vs-p1-time">00:00.000</b></span></div>
         <div class="vs-meter"><i id="vs-p1-nitro"></i></div>
+        <div class="vs-keys" id="vs-p1-keys"></div>
       </div>
       <div class="vs-panel vs-p2">
         <div class="vs-name"><span id="vs-p2-car">—</span><span class="vs-player">P2</span></div>
         <div class="vs-speed"><span class="vs-gear" id="vs-p2-gear">1</span><span id="vs-p2-speed">0</span><span class="vs-unit">KM/JAM</span></div>
         <div class="vs-meta"><span>POS <b id="vs-p2-pos">2</b></span><span>WAKTU <b id="vs-p2-time">00:00.000</b></span><span>LAP <b id="vs-p2-lap">1/3</b></span></div>
         <div class="vs-meter"><i id="vs-p2-nitro"></i></div>
+        <div class="vs-keys" id="vs-p2-keys"></div>
       </div>
       <div id="versus-result" class="overlay hidden">
         <div class="panel vs-result-panel">

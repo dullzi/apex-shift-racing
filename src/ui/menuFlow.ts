@@ -1,3 +1,12 @@
+import {
+  CONTROL_ACTIONS,
+  Controls,
+  SCHEME_LABEL,
+  SCHEME_ORDER,
+  keyLabel,
+  type ControlAction,
+  type SchemeName,
+} from '../core/controls';
 import { CAR_CONFIGS, type CarConfig } from '../graphics/glbCars';
 import { GLB_MAP_ORDER, GLB_MAPS, glbMapTheme } from '../world/glbMaps';
 import type { MapTheme } from '../world/mapThemes';
@@ -27,6 +36,8 @@ export interface MenuCallbacks {
   onDifficulty: (diff: Difficulty) => void;
   onRubberBand: (on: boolean) => void;
   onUiClick: () => void;
+  /** Fired while a rebind capture swallows a key so gameplay hotkeys stay quiet. */
+  onCaptureKey?: () => void;
   /** Called when the player points at a track so its GLB can be fetched ahead of time. */
   onPreloadTrack?: (id: string) => void;
 }
@@ -176,13 +187,18 @@ export class MenuFlow {
   private pendingTrackFix = false;
   private versusP1: string;
   private versusP2: string;
-  private versusStage: 'off' | 'p1' | 'p2' | 'final' = 'off';
+  private versusStage: 'off' | 'p1' | 'p2' | 'final' | 'controls-p1' | 'controls-p2' = 'off';
   private hidden = true;
   private garageReady: Promise<void> = Promise.resolve();
+  private controls: Controls;
+  private controlsScheme: SchemeName = 'solo';
+  private controlsReturn: MenuScreen = 'home';
+  private binding: { scheme: SchemeName; action: ControlAction } | null = null;
 
-  constructor(state: LobbyState, callbacks: MenuCallbacks) {
+  constructor(state: LobbyState, callbacks: MenuCallbacks, controls: Controls) {
     this.state = { ...state };
     this.cb = callbacks;
+    this.controls = controls;
     this.versusP1 = state.carId;
     this.versusP2 = CAR_CONFIGS.find((c) => c.id !== state.carId)?.id ?? CAR_CONFIGS[0].id;
     const root = document.createElement('div');
@@ -199,7 +215,7 @@ export class MenuFlow {
             <button type="button" class="menu-item" data-action="cars">GARAGE</button>
             <button type="button" class="menu-item" data-action="tracks">TRACKS</button>
             <button type="button" class="menu-item promo" data-action="promo">PROMO TRAILER</button>
-            <button type="button" class="menu-item" data-action="controls">CONTROLS</button>
+            <button type="button" class="menu-item" data-action="controls">CUSTOMIZE KONTROL</button>
           </nav>
           <div class="menu-hint"><kbd>↑</kbd><kbd>↓</kbd> pilih · <kbd>Enter</kbd> buka · <kbd>Esc</kbd> kembali</div>
         </div>
@@ -300,6 +316,7 @@ export class MenuFlow {
         <div class="track-actions">
           <div class="tracks-versus-line hidden" id="tracks-versus-line"></div>
           <button type="button" class="menu-btn primary" id="tracks-start-btn" data-action="start">▶ MULAI BALAP</button>
+          <button type="button" class="menu-btn ghost" id="tracks-controls-btn" data-action="controls">✎ Customize Kontrol</button>
           <div class="track-loading hidden" id="track-loading">◌ Menyiapkan trek…</div>
           <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
         </div>
@@ -308,24 +325,36 @@ export class MenuFlow {
       <section class="menu-screen" data-screen="controls">
         <div class="menu-head">
           <div>
-            <div class="menu-kicker">Cara Bermain</div>
-            <h1 class="menu-title small">KONTROL</h1>
+            <div class="menu-kicker" id="controls-kicker">Customize Kontrol</div>
+            <h1 class="menu-title small">CUSTOMIZE <span>KONTROL</span></h1>
+            <div class="vs-turn-tag hidden" id="controls-turn-tag">1 VS 1</div>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
         </div>
-        <div class="menu-card controls-card">
-          <div class="controls-grid">
-            <div class="ctrl-row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span><span>Gas · belok · rem</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>Space</kbd></span><span>Handbrake / drift</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>Shift</kbd></span><span>Nitro</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Mode Promo · trailer sinematik (tekan lagi untuk keluar)</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>N</kbd></span><span>Ganti peta</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
-            <div class="ctrl-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
+        <div class="controls-layout">
+          <div class="menu-card customize-card">
+            <div class="scheme-tabs" id="scheme-tabs">
+              ${SCHEME_ORDER.map((s) => `<button type="button" class="seg" data-scheme="${s}">${SCHEME_LABEL[s]}</button>`).join('')}
+            </div>
+            <p class="customize-note" id="controls-note">Klik tombol aksi lalu tekan tombol baru. Tekan <kbd>Esc</kbd> untuk batal.</p>
+            <div class="rebind-grid" id="rebind-grid"></div>
+            <div class="rebind-foot">
+              <button type="button" class="menu-btn ghost" data-action="controls-reset" id="controls-reset">↺ Reset Default</button>
+              <button type="button" class="menu-btn primary" data-action="controls-done" id="controls-done">Selesai</button>
+            </div>
           </div>
-          <p class="settings-note">Semua kontrol juga bisa dibuka dari tombol <b>Kontrol</b> di panel jeda.</p>
+          <div class="menu-card controls-card">
+            <div class="controls-grid">
+              <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>B</kbd></span><span>Tahan untuk lihat ke belakang</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Mode Promo · trailer sinematik</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>N</kbd></span><span>Ganti peta</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
+            </div>
+            <p class="settings-note">Mapping Gas · Rem · Kiri · Kanan · Nitro · Drift tersimpan otomatis di perangkat ini. Hint HUD mengikuti mapping yang dipakai.</p>
+          </div>
         </div>
       </section>
 
@@ -366,8 +395,22 @@ export class MenuFlow {
       if (card?.dataset.track) this.cb.onPreloadTrack?.(card.dataset.track);
     });
     this.root.addEventListener('click', (e) => {
-      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff]');
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff], [data-scheme], [data-bind]');
       if (!target) return;
+      if (target.dataset.scheme) {
+        this.controlsScheme = target.dataset.scheme as SchemeName;
+        this.binding = null;
+        this.cb.onUiClick();
+        this.renderControls();
+        return;
+      }
+      if (target.dataset.bind) {
+        this.binding = { scheme: this.activeControlsScheme(), action: target.dataset.bind as ControlAction };
+        this.cb.onUiClick();
+        (document.activeElement as HTMLElement | null)?.blur();
+        this.renderControls();
+        return;
+      }
       if (target.dataset.car) {
         const idx = CAR_CONFIGS.findIndex((c) => c.id === target.dataset.car);
         if (idx >= 0) this.focusCar(idx, true);
@@ -403,7 +446,17 @@ export class MenuFlow {
         if (this.versusStage === 'p2') this.advanceVersusCars();
         else this.show('tracks');
       }
-      else if (action === 'controls') this.show('controls');
+      else if (action === 'controls') {
+        if (this.screenName !== 'controls') this.controlsReturn = this.screenName;
+        this.controlsScheme = 'solo';
+        this.show('controls');
+      }
+      else if (action === 'controls-reset') {
+        this.controls.reset(this.activeControlsScheme());
+        this.binding = null;
+        this.renderControls();
+      }
+      else if (action === 'controls-done') this.finishControls();
       else if (action === 'quit') this.show('goodbye');
       else if (action === 'home') this.show('home');
       else if (action === 'back') this.back();
@@ -414,6 +467,16 @@ export class MenuFlow {
 
     window.addEventListener('keydown', (e) => {
       if (this.hidden) return;
+      if (this.binding) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.cb.onCaptureKey?.();
+        const { scheme, action } = this.binding;
+        this.binding = null;
+        if (e.code !== 'Escape') this.controls.bind(scheme, action, e.code);
+        this.renderControls();
+        return;
+      }
       const visible = this.screenName;
       if (visible === 'home' || visible === 'goodbye') {
         const buttons = Array.from(this.screens[visible].querySelectorAll<HTMLElement>('button'));
@@ -506,6 +569,19 @@ export class MenuFlow {
   }
 
   private back() {
+    if (this.screenName === 'controls' && this.versusStage === 'controls-p2') {
+      this.versusStage = 'controls-p1';
+      this.controlsScheme = 'p1';
+      this.binding = null;
+      this.show('controls');
+      return;
+    }
+    if (this.screenName === 'controls' && this.versusStage === 'controls-p1') {
+      this.versusStage = 'off';
+      this.binding = null;
+      this.show('home');
+      return;
+    }
     if (this.screenName === 'cars' && this.versusStage === 'p2') {
       this.versusStage = 'p1';
       this.focusCar(Math.max(0, CAR_CONFIGS.findIndex((c) => c.id === this.versusP1)), true);
@@ -523,18 +599,110 @@ export class MenuFlow {
       this.show('cars');
       return;
     }
-    if (this.screenName === 'cars' || this.screenName === 'controls') this.show('home');
+    if (this.screenName === 'controls') {
+      this.show(this.controlsReturn);
+      return;
+    }
+    if (this.screenName === 'cars') this.show('home');
     else if (this.screenName === 'difficulty') this.show('cars');
     else if (this.screenName === 'tracks') this.show('difficulty');
     else this.show('home');
   }
 
   private startVersusFlow() {
-    this.versusStage = 'p1';
     this.versusP1 = this.state.carId;
     this.versusP2 = CAR_CONFIGS.find((c) => c.id !== this.state.carId)?.id ?? CAR_CONFIGS[0].id;
-    this.focusCar(Math.max(0, CAR_CONFIGS.findIndex((c) => c.id === this.versusP1)), false);
-    this.show('cars');
+    this.versusStage = 'controls-p1';
+    this.controlsScheme = 'p1';
+    this.binding = null;
+    this.show('controls');
+  }
+
+  private activeControlsScheme(): SchemeName {
+    if (this.versusStage === 'controls-p1') return 'p1';
+    if (this.versusStage === 'controls-p2') return 'p2';
+    return this.controlsScheme;
+  }
+
+  /** Overlapping P1/P2 key conflicts block the 1v1 setup until they are changed. */
+  private versusConflict(): string | null {
+    const p1 = this.controls.get('p1');
+    const p2 = this.controls.get('p2');
+    for (const a of CONTROL_ACTIONS) {
+      for (const b of CONTROL_ACTIONS) {
+        if (p1[a.action] === p2[b.action]) {
+          return `${keyLabel(p1[a.action])} dipakai P1 (${a.label}) dan P2 (${b.label}). Ubah salah satu dulu.`;
+        }
+      }
+    }
+    return null;
+  }
+
+  private finishControls() {
+    if (this.versusStage === 'controls-p1') {
+      this.versusStage = 'controls-p2';
+      this.controlsScheme = 'p2';
+      this.binding = null;
+      this.show('controls');
+      return;
+    }
+    if (this.versusStage === 'controls-p2') {
+      const conflict = this.versusConflict();
+      if (conflict) {
+        this.renderControls(conflict);
+        return;
+      }
+      this.versusStage = 'p1';
+      this.controlsScheme = 'p1';
+      this.focusCar(Math.max(0, CAR_CONFIGS.findIndex((c) => c.id === this.versusP1)), false);
+      this.show('cars');
+      return;
+    }
+    this.show(this.controlsReturn);
+  }
+
+  private renderControls(warning?: string) {
+    const scheme = this.activeControlsScheme();
+    const locked = this.versusStage === 'controls-p1' || this.versusStage === 'controls-p2';
+    const tabs = this.root.querySelector<HTMLElement>('#scheme-tabs');
+    if (tabs) tabs.classList.toggle('hidden', locked);
+    this.root.querySelectorAll<HTMLElement>('#scheme-tabs [data-scheme]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.scheme === scheme);
+    });
+    const turnTag = this.root.querySelector<HTMLElement>('#controls-turn-tag');
+    if (turnTag) {
+      turnTag.classList.toggle('hidden', !locked);
+      turnTag.classList.toggle('p2', scheme === 'p2');
+      turnTag.textContent = scheme === 'p1' ? '1 VS 1 · KONTROL P1' : '1 VS 1 · KONTROL P2';
+    }
+    const kicker = this.root.querySelector<HTMLElement>('#controls-kicker');
+    if (kicker) kicker.textContent = locked ? `Wajib atur kontrol · ${SCHEME_LABEL[scheme]}` : 'Customize Kontrol · tersimpan otomatis';
+    const note = this.root.querySelector<HTMLElement>('#controls-note');
+    if (note) {
+      if (warning) note.textContent = warning;
+      else if (this.binding) note.textContent = `Tekan tombol baru untuk ${CONTROL_ACTIONS.find((a) => a.action === this.binding!.action)?.label} · Esc untuk batal.`;
+      else if (locked) note.textContent = `Mode 1 VS 1 wajib atur kontrol P1 dan P2 dulu. Klik tombol aksi lalu tekan tombol baru.`;
+      else note.textContent = 'Klik tombol aksi lalu tekan tombol baru. Tekan Esc untuk batal.';
+      note.classList.toggle('warn', Boolean(warning) || Boolean(this.binding));
+    }
+    const grid = this.root.querySelector<HTMLElement>('#rebind-grid');
+    if (grid) {
+      const map = this.controls.get(scheme);
+      grid.innerHTML = CONTROL_ACTIONS.map(({ action, label }) => {
+        const capturing = this.binding?.scheme === scheme && this.binding?.action === action;
+        return `<button type="button" class="rebind-row${capturing ? ' capturing' : ''}" data-bind="${action}">
+          <span class="rb-action">${label}</span>
+          <kbd class="rb-key">${capturing ? 'Tekan tombol…' : keyLabel(map[action])}</kbd>
+        </button>`;
+      }).join('');
+    }
+    const done = this.root.querySelector<HTMLElement>('#controls-done');
+    if (done) {
+      done.textContent =
+        this.versusStage === 'controls-p1' ? 'Lanjut ke Kontrol P2 ▶' : this.versusStage === 'controls-p2' ? 'Lanjut Pilih Mobil ▶' : 'Selesai';
+    }
+    const reset = this.root.querySelector<HTMLElement>('#controls-reset');
+    if (reset) reset.textContent = locked ? `↺ Reset Default ${scheme === 'p1' ? 'P1' : 'P2'}` : '↺ Reset Default';
   }
 
   private advanceVersusCars() {
@@ -804,6 +972,10 @@ export class MenuFlow {
       this.setTrackLoading(this.state.trackId, true);
     }
     if (screen === 'difficulty') this.renderDifficulty();
+    if (screen === 'controls') {
+      this.binding = null;
+      this.renderControls();
+    }
     if (screen === 'cars') {
       this.renderCarStats();
       this.renderCarStrip();

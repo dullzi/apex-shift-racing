@@ -1089,6 +1089,198 @@
   color: var(--accent);
 }
 
+/* ---------------- customize kontrol ---------------- */
+.controls-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 18px;
+  margin-top: 18px;
+  align-items: start;
+}
+
+.controls-layout .controls-card {
+  margin-top: 0;
+  width: 100%;
+}
+
+.controls-layout .controls-card .controls-grid {
+  grid-template-columns: 1fr;
+}
+
+.customize-card {
+  width: 100%;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scheme-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scheme-tabs.hidden {
+  display: none;
+}
+
+.scheme-tabs .seg {
+  padding: 7px 15px;
+  border-radius: 1px;
+  border: 1px solid var(--line);
+  background: rgba(10, 10, 12, 0.7);
+  color: var(--dim);
+  font-family: var(--display);
+  font-size: 12px;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.scheme-tabs .seg.on {
+  color: #0a0a0c;
+  background: var(--paper);
+  border-color: var(--paper);
+}
+
+.customize-note {
+  margin: 0;
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.customize-note.warn {
+  color: var(--accent);
+}
+
+.rebind-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.rebind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: rgba(10, 10, 12, 0.55);
+  color: var(--paper);
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rebind-row:hover {
+  border-color: var(--accent);
+}
+
+.rebind-row.capturing {
+  border-color: var(--accent);
+  background: rgba(255, 90, 31, 0.14);
+}
+
+.rebind-row .rb-action {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.rebind-row .rb-key {
+  min-width: 84px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-bottom: 2px solid var(--line);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--paper);
+  font-family: var(--display);
+  font-size: 12px;
+  text-align: center;
+}
+
+.rebind-row.capturing .rb-key {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.rebind-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.rebind-foot .menu-btn {
+  margin: 0;
+}
+
+.pause-rebind {
+  margin-top: 10px;
+  text-align: left;
+}
+
+.pause-rebind.hidden {
+  display: none;
+}
+
+.pause-rebind-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.pause-rebind-scheme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.pause-rebind-reset {
+  padding: 3px 9px;
+  font-size: 10px;
+}
+
+.pause-rebind-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.vs-keys {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-family: 'Segoe UI', sans-serif;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
+@media (max-width: 1100px) {
+  .controls-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------------- goodbye ---------------- */
 .goodbye-card {
   margin: auto;
