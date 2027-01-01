@@ -345,10 +345,25 @@ const configHazards = new Map<string, TrackHazard[]>();
 
 /** Register hazard meshes detected in a loaded GLB (used for maps whose config has none). */
 export function registerGlbHazardMeshes(id: string, meshes: GlbHazardMesh[]): TrackHazard[] {
-  const list = hazardsFromGlbMeshes(meshes);
+  const configured = configHazards.get(id) ?? extractConfigHazards(glbMapDef(id)?.config, id);
+  configHazards.set(id, configured);
+  const seen = new Set<string>();
+  const list: TrackHazard[] = [];
+  for (const h of hazardsFromGlbMeshes(meshes)) {
+    h.source = 'glb';
+    const key = `${h.type}|${h.x.toFixed(1)}|${h.z.toFixed(1)}`;
+    if (seen.has(key)) continue;
+    const duplicate = configured.some((c) => {
+      if (Math.abs(c.x - h.x) > 4 || Math.abs(c.z - h.z) > 4) return false;
+      return c.kind === h.kind;
+    });
+    if (duplicate) continue;
+    seen.add(key);
+    list.push(h);
+  }
   glbHazards.set(id, list);
   const cached = trackCache.get(id);
-  if (cached) cached.hazards = [...(configHazards.get(id) ?? []), ...list];
+  if (cached) cached.hazards = [...configured, ...list];
   return list;
 }
 

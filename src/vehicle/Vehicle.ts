@@ -55,6 +55,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Hard vertical-speed caps so a road-mesh seam or kerb can never launch the car off the track. */
 const MAX_RISE_SPEED = 4;
 const MAX_FALL_SPEED = 40;
+/** After a jump the suspension rebound must not relaunch the car; cap upward speed while it settles. */
+const LANDING_RISE_CAP = 0.5;
+const LANDING_SETTLE_TIME = 0.5;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const moveTowards = (current: number, target: number, maxDelta: number) => {
   const delta = target - current;
@@ -94,6 +97,9 @@ export class Vehicle {
   private hazardGrip = 1;
   private hazardDrag = 0;
   private launchTimer = 0;
+  private landingTimer = 0;
+  private airTime = 0;
+  private wasAirborne = false;
 
   steerAngle = 0;
   nitro = 0.35;
@@ -211,6 +217,9 @@ export class Vehicle {
     this.hazardGrip = 1;
     this.hazardDrag = 0;
     this.launchTimer = 0;
+    this.landingTimer = 0;
+    this.airTime = 0;
+    this.wasAirborne = false;
   }
 
   /** Subscribe to "wheel rolled onto a different surface" events (particles Tahap 6, audio Tahap 7). */
@@ -253,6 +262,16 @@ export class Vehicle {
       if (contact) this.telemetry.groundedWheels++;
     }
     const grounded = this.telemetry.groundedWheels > 0;
+    if (!grounded) {
+      this.airTime += dt;
+      if (this.airTime > 0.1) this.wasAirborne = true;
+    } else {
+      this.airTime = 0;
+      if (this.wasAirborne) {
+        this.wasAirborne = false;
+        this.landingTimer = LANDING_SETTLE_TIME;
+      }
+    }
 
     // --- Surface under each wheel (from the wheel raycast hit) ------------
     // The controller's contact info is from the previous step, which is fine:
@@ -391,6 +410,17 @@ export class Vehicle {
     }
 
     this.controller.updateVehicle(dt);
+
+    // A hard landing compresses the suspension and its rebound can throw the car
+    // back off the road for half a second. While settling after a jump, keep
+    // upward speed damped so the springs absorb the impact instead of relaunching.
+    if (this.landingTimer > 0) {
+      this.landingTimer = Math.max(0, this.landingTimer - dt);
+      if (grounded && this.launchTimer <= 0) {
+        const settleV = body.linvel();
+        if (settleV.y > LANDING_RISE_CAP) body.setLinvel({ x: settleV.x, y: LANDING_RISE_CAP, z: settleV.z }, true);
+      }
+    }
 
     // Forces persist between Rapier steps, so clear last frame's assists first.
     body.resetForces(false);

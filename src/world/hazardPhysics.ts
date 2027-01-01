@@ -37,7 +37,7 @@ function isActive(h: TrackHazard, time: number): boolean {
 export class HazardManager {
   readonly hazards: TrackHazard[];
   private solids: SolidBody[] = [];
-  private rampLast = new Map<string, Map<string, number>>();
+  private rampInside = new Map<string, Set<string>>();
 
   constructor(world: RAPIER.World, hazards: TrackHazard[], visualRoot?: HazardVisualRoot | null) {
     this.hazards = hazards;
@@ -108,30 +108,39 @@ export class HazardManager {
   }
 
   /** Launch cars that cross a ramp trigger at speed; returns how many launched. */
-  updateRamps(racers: RacerLike[], time: number): number {
+  updateRamps(racers: RacerLike[], _time: number): number {
     let launches = 0;
     for (const r of racers) {
       const body = r.vehicle.body;
       const p = body.translation();
-      let last = this.rampLast.get(vehicleKey(r.vehicle));
-      if (!last) {
-        last = new Map();
-        this.rampLast.set(vehicleKey(r.vehicle), last);
+      const v = body.linvel();
+      const speed = Math.hypot(v.x, v.z);
+      const key = vehicleKey(r.vehicle);
+      let inside = this.rampInside.get(key);
+      if (!inside) {
+        inside = new Set();
+        this.rampInside.set(key, inside);
       }
+      const grounded = r.vehicle.wheelContact.some(Boolean);
+      const nowInside = new Set<string>();
       for (const h of this.hazards) {
         if (h.kind !== 'ramp') continue;
-        if (Math.abs(p.y - h.y) > 3.5) continue;
         if (!insideHazard(h, p.x, p.z)) continue;
-        const prev = last.get(h.id);
-        if (prev !== undefined && time - prev < 1.2) continue;
-        const v = body.linvel();
-        const speed = Math.hypot(v.x, v.z);
+        nowInside.add(h.id);
+        // A car that already sits in the footprint (e.g. it landed short on the
+        // ramp) must leave before the ramp can launch it again.
+        if (inside.has(h.id)) continue;
+        if (Math.abs(p.y - h.y) > 3.5) continue;
+        if (!grounded) continue;
         if (speed < 6) continue;
+        // Only launch a car travelling along the ramp, never one crossing it
+        // sideways or reversing into its back.
+        if (h.fx !== undefined && h.fz !== undefined && (v.x * h.fx + v.z * h.fz) / speed < 0.5) continue;
         const vy = Math.max(3.2, Math.min(11, speed * 0.27 + 2.0));
         r.vehicle.launch(vy);
-        last.set(h.id, time);
         launches++;
       }
+      this.rampInside.set(key, nowInside);
     }
     return launches;
   }
