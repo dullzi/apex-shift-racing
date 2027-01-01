@@ -67,7 +67,7 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number, vehicle: Vehicle, pos?: THREE.Vector3, quat?: THREE.Quaternion) {
+  update(dt: number, vehicle: Vehicle, pos?: THREE.Vector3, quat?: THREE.Quaternion, speedFeel = 0) {
     // Follow the render interpolated transform when supplied so the camera never
     // alternates between two physics steps while the car visual interpolates.
     if (pos) this.carPos.copy(pos);
@@ -88,7 +88,7 @@ export class CameraRig {
     const speed = Math.abs(vehicle.telemetry.signedSpeed);
     const nitro = vehicle.telemetry.nitroActive ? 1 : 0;
     const baseFov = this.mode === 'chase' ? 62 : this.mode === 'hood' ? 70 : 74;
-    const targetFov = baseFov + Math.min(1, speed / 70) * 8 + nitro * 10;
+    const targetFov = baseFov + Math.min(1, speed / 70) * 8 + nitro * 10 + speedFeel * 5;
     const fovLambda = nitro ? 4 : 2.5;
 
     const lookTarget = this.lookBack ? 1 : 0;
