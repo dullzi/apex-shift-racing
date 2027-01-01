@@ -40,7 +40,7 @@ import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { HazardManager } from '../world/hazardPhysics';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
-import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb } from '../vehicle/groundClamp';
+import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb, sampleGroundHeightAt } from '../vehicle/groundClamp';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
 import { scheduleIdle, whenIdle } from './preloadQueue';
 import { trackTiers } from '../ui/trackTiers';
@@ -1084,22 +1084,28 @@ export class Game {
     if (this.paused) this.setPaused(false);
   }
 
-  private resetToCheckpoint() {
-    const cp = this.track.checkpoints[this.race.lastCheckpoint];
+  /** Place a racer on the road at their last checkpoint, velocity zeroed and ground state fresh. */
+  private respawnRacerAtCheckpoint(r: Racer): void {
+    const cp = this.track.checkpoints[r.race.lastCheckpoint];
+    const expectedY = roadHeightAt(this.track, cp.s);
+    const groundY = sampleGroundHeightAt(this.world, r.vehicle.body, cp.pos.x, cp.pos.z, expectedY, this.surfaces);
     const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
-    this.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
-    this.race.wrongWay = false;
-    this.race.wrongWayTimer = 0;
+    r.vehicle.reset(cp.pos.x, groundY + 0.75, cp.pos.z, yaw);
+    r.ground.lastGroundY = groundY;
+    r.ground.groundY = groundY;
+    r.ground.hit = true;
+    r.race.wrongWay = false;
+    r.race.wrongWayTimer = 0;
+  }
+
+  private resetToCheckpoint() {
+    this.respawnRacerAtCheckpoint(this.player);
     this.afterTeleport();
   }
 
   /** Put one racer back on their last checkpoint without touching lap progress or the other player. */
   private resetRacerToCheckpoint(r: Racer) {
-    const cp = this.track.checkpoints[r.race.lastCheckpoint];
-    const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
-    r.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
-    r.race.wrongWay = false;
-    r.race.wrongWayTimer = 0;
+    this.respawnRacerAtCheckpoint(r);
     this.readAllTransforms(true);
     if (r === this.player) {
       this.cameraRig.snap();

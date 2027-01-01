@@ -61,8 +61,14 @@ export function probeGround(
     );
     if (!hit) continue;
     const hitY = _ray.origin.y - hit.timeOfImpact;
-    // A seam/hole that only reaches the far terrain plane is a miss, not ground.
-    if (hitY < state.lastGroundY - 3) continue;
+    // Ground above the chassis is an overpass, tunnel roof or the flat terrain slab that
+    // sits above a sunken road (quarry), never the surface the wheels stand on.
+    if (hitY > p.y + 0.5) continue;
+    // A seam/hole that only reaches the far terrain plane is a miss, not ground. Judge
+    // that against the car's current height, not the last cached ground: after a
+    // teleport/reset to a lower checkpoint the cached height is stale and would make
+    // every real road hit look like a miss, leaving the floor clamp at the old height.
+    if (hitY < p.y - 6) continue;
     if (hitY > maxGroundY) maxGroundY = hitY;
   }
 
@@ -75,6 +81,44 @@ export function probeGround(
     state.hit = false;
   }
   return state;
+}
+
+/**
+ * Sample the drivable surface height at (x, z) near the expected road height (e.g. a
+ * checkpoint's roadY). The ray starts just above the expected height and only accepts
+ * a ground hit within 2.5 m of it, so a tunnel roof, an overpass above or the far
+ * terrain plane can never be chosen instead of the checkpoint's road.
+ */
+export function sampleGroundHeightAt(
+  world: RAPIER.World,
+  body: RAPIER.RigidBody | null,
+  x: number,
+  z: number,
+  expectedY: number,
+  surfaces: Pick<SurfaceRegistry, 'isGround'>,
+): number {
+  const originY = expectedY + 1.5;
+  _ray.origin.x = x;
+  _ray.origin.y = originY;
+  _ray.origin.z = z;
+  _ray.dir.x = 0;
+  _ray.dir.y = -1;
+  _ray.dir.z = 0;
+  const hit = world.castRay(
+    _ray,
+    4.5,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    body ?? undefined,
+    (collider) => surfaces.isGround(collider.handle),
+  );
+  if (!hit) return expectedY;
+  const hitY = originY - hit.timeOfImpact;
+  // The road can sit a little above the expected height (banked/crest), but a ground
+  // surface well above it is an overpass or the flat terrain slab over a sunken road.
+  return hitY >= expectedY - 2.5 && hitY <= expectedY + 0.75 ? hitY : expectedY;
 }
 
 /**
