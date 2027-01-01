@@ -1491,15 +1491,20 @@ export class Game {
       this.menu?.setTrackLoading(id, false);
       return;
     }
+    if (this.mapVisualCache.has(id)) {
+      this.mapPreloadId = id;
+      this.menu?.setTrackLoading(id, false);
+      return;
+    }
     if (this.mapPreloadId === id) return;
     this.mapPreloadId = id;
     const pending = preloadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
     this.prefetchTierMaps();
     pending
-      .then((visual) => {
+      .then(() => {
         if (this.mapPreloadId !== id || this.mapVisual?.id === id) return;
-        // Warm the map with the full race light set so materials compile once.
-        this.warmUpRacers(() => this.warmUpMap(visual));
+        // Keep the prebuilt scene cached; shader warm-up happens behind the race
+        // loading overlay so browsing tracks never blocks the main thread.
         this.menu?.setTrackLoading(id, false);
       })
       .catch(() => {});
@@ -1656,8 +1661,9 @@ export class Game {
     this.mapVisual = visual;
     visual.setLightBudget(this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2);
     this.scene.add(visual.group);
-    this.warmUpMap(visual);
-    this.scene.add(visual.group);
+    // Only compile the full map during race preparation (behind the loading overlay);
+    // the menu preview renders it lazily without a blocking warm-up pass.
+    if (this.screen === 'race') this.warmUpMap(visual);
   }
 
   /** Make sure the physics world matches the currently selected map before a race starts. */
