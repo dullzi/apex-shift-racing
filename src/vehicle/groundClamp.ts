@@ -10,8 +10,8 @@ export interface GroundProbeState {
   hit: boolean;
 }
 
-/** Let the body sit this far below the full tyre extension so suspension can reach downhill wheels. */
-export const GROUND_CLAMP_MARGIN = 0.14;
+/** Small safety gap between the chassis bottom and the road for the hard floor clamp. */
+export const CHASSIS_FLOOR_MARGIN = 0.04;
 
 /** Bumper-height ceiling (tyre clearance 0.72 + 0.10) when a car is pressed against another car. */
 const CLIMB_CAP_ABOVE_GROUND = 0.82;
@@ -91,11 +91,10 @@ export function clampVehicleToGround(
   surfaces: Pick<SurfaceRegistry, 'isGround'>,
   state: GroundProbeState,
   clearance: number,
-  suspensionMargin = 0,
 ): boolean {
   probeGround(world, body, wheelPositions, surfaces, state);
   const p = body.translation();
-  const floorY = state.groundY + clearance - suspensionMargin;
+  const floorY = state.groundY + clearance;
   if (p.y > floorY) return false;
   body.setTranslation({ x: p.x, y: floorY, z: p.z }, true);
   const lv = body.linvel();

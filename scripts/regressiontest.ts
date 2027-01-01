@@ -11,7 +11,7 @@ import { SurfaceRegistry } from '../src/world/surfaces';
 import { Vehicle, NEUTRAL_INPUT, type VehicleInput } from '../src/vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../src/vehicle/config';
 import {
-  GROUND_CLAMP_MARGIN,
+  CHASSIS_FLOOR_MARGIN,
   clampVehicleToGround,
   preventVehicleClimb,
   type GroundProbeState,
@@ -154,7 +154,7 @@ async function main() {
       hz.applyZones(car, i * DT, DT);
       car.step(DT, input);
       world.step();
-      clampVehicleToGround(world, car.body, car.wheelPositions, surfaces, ground, BODY_ORIGIN_HEIGHT, GROUND_CLAMP_MARGIN);
+      clampVehicleToGround(world, car.body, car.wheelPositions, surfaces, ground, VEHICLE_CONFIG.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
       const grounded = car.wheelContact.filter(Boolean).length;
       if (i > 30) {
         contacts += grounded;
@@ -203,7 +203,7 @@ async function main() {
       while (diff < -Math.PI) diff += Math.PI * 2;
       aiCar.step(DT, { ...NEUTRAL_INPUT, throttle: 1, steer: Math.max(-1, Math.min(1, -diff * 2)) });
       aiTrack.world.step();
-      clampVehicleToGround(aiTrack.world, aiCar.body, aiCar.wheelPositions, aiTrack.surfaces, aiGround, BODY_ORIGIN_HEIGHT, GROUND_CLAMP_MARGIN);
+      clampVehicleToGround(aiTrack.world, aiCar.body, aiCar.wheelPositions, aiTrack.surfaces, aiGround, VEHICLE_CONFIG.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
     }
     const end = aiCar.body.translation();
     const traveled = Math.hypot(end.x - start.x, end.z - start.z);
@@ -239,8 +239,8 @@ async function main() {
       a.step(DT, { ...NEUTRAL_INPUT, throttle: 0 });
       b.step(DT, NEUTRAL_INPUT);
       world.step();
-      clampVehicleToGround(world, a.body, a.wheelPositions, surfaces, ga, BODY_ORIGIN_HEIGHT, GROUND_CLAMP_MARGIN);
-      clampVehicleToGround(world, b.body, b.wheelPositions, surfaces, gb, BODY_ORIGIN_HEIGHT, GROUND_CLAMP_MARGIN);
+      clampVehicleToGround(world, a.body, a.wheelPositions, surfaces, ga, VEHICLE_CONFIG.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
+      clampVehicleToGround(world, b.body, b.wheelPositions, surfaces, gb, VEHICLE_CONFIG.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
       preventVehicleClimb(world, [
         { body: a.body, collider: a.collider, ground: ga },
         { body: b.body, collider: b.collider, ground: gb },
