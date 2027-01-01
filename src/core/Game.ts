@@ -33,7 +33,7 @@ import {
   type GlbMapDef,
   type MapAtmosphere,
 } from '../world/glbMaps';
-import { loadGlbMap, preloadGlbMap, releasePreloadedGlbMaps, type LoadedGlbMap } from '../world/glbMapScene';
+import { loadGlbMap, preloadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
@@ -225,6 +225,9 @@ export class Game {
   private perfUpgradeAt = 0;
   private baseExposure = 0.95;
   private mapPreloadId = '';
+  private mapVisualCache = new Map<string, LoadedGlbMap>();
+  private builtMapId = '';
+  private mapDebounce = 0;
   private mapLoadError = '';
   private mapVisualTask: Promise<void> = Promise.resolve();
   private raceReady = true;
@@ -667,6 +670,7 @@ export class Game {
     this.prefetchStop = true;
     this.menu.setHidden(true);
     document.getElementById('hud')?.classList.remove('menu-open');
+    this.ensureRaceWorld();
     this.restoreRaceRender();
     this.audio.setPaused(false);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
@@ -776,6 +780,7 @@ export class Game {
     this.screen = 'race';
     this.home = false;
     this.menu.setHidden(true);
+    this.ensureRaceWorld();
     document.getElementById('hud')?.classList.add('menu-open');
     document.getElementById('hud')?.classList.add('versus-on');
     document.getElementById('versus-hud')?.classList.remove('hidden');
@@ -1205,7 +1210,6 @@ export class Game {
     }
     if (this.mapPreloadId === id) return;
     this.mapPreloadId = id;
-    releasePreloadedGlbMaps(id);
     const pending = preloadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
     this.prefetchTierMaps();
     pending
@@ -1310,18 +1314,86 @@ export class Game {
     const def = glbMapDef(id);
     if (!def || def.id === this.mapId) return;
     this.mapId = def.id;
-    this.rebuildTrack(def);
     this.refreshPauseMeta();
     this.persistLobby();
     if (this.screen === 'race') {
+      this.rebuildTrack(def);
       this.restartRace();
       this.hud.flashNotice(`Trek: ${def.name}`);
+      return;
+    }
+    // Browsing tracks: debounce rapid arrow-key changes and only swap the 3D map
+    // preview. Physics, colliders and racers are built once when the race starts.
+    window.clearTimeout(this.mapDebounce);
+    this.mapDebounce = window.setTimeout(() => {
+      if (this.screen === 'race' || this.mapId !== def.id) return;
+      void this.applyMenuMapPreview(def);
+    }, 160);
+  }
+
+  private async applyMenuMapPreview(def: GlbMapDef) {
+    const seq = ++this.mapLoadSeq;
+    this.menu?.setTrackLoading(def.id, true);
+    try {
+      const visual = await this.acquireMapVisual(def);
+      if (seq !== this.mapLoadSeq) return;
+      this.showMapVisual(def, visual);
+      this.menu?.setTrackLoading(def.id, false);
+    } catch (err) {
+      console.error(`Gagal memuat peta ${def.id}`, err);
+      this.menu?.setTrackLoading(def.id, false);
+    }
+  }
+
+  private async acquireMapVisual(def: GlbMapDef): Promise<LoadedGlbMap> {
+    const cached = this.mapVisualCache.get(def.id);
+    if (cached) {
+      this.mapVisualCache.delete(def.id);
+      this.mapVisualCache.set(def.id, cached);
+      return cached;
+    }
+    const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
+    this.mapVisualCache.set(def.id, visual);
+    for (const [id, cachedVisual] of [...this.mapVisualCache]) {
+      if (this.mapVisualCache.size <= 3) break;
+      if (id === def.id || id === this.mapId) continue;
+      this.mapVisualCache.delete(id);
+      if (cachedVisual !== this.mapVisual) cachedVisual.dispose();
+    }
+    return visual;
+  }
+
+  private showMapVisual(def: GlbMapDef, visual: LoadedGlbMap) {
+    void def;
+    if (this.mapVisual === visual) {
+      visual.setLightBudget(this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2);
+      return;
+    }
+    if (this.mapVisual) this.scene.remove(this.mapVisual.group);
+    this.mapVisual = visual;
+    visual.setLightBudget(this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2);
+    this.scene.add(visual.group);
+    this.warmUpMap(visual);
+    this.scene.add(visual.group);
+  }
+
+  /** Make sure the physics world matches the currently selected map before a race starts. */
+  private ensureRaceWorld() {
+    const def = glbMapDef(this.mapId);
+    if (!def) return;
+    if (this.builtMapId !== def.id) {
+      this.rebuildWorld(def);
+      this.builtMapId = def.id;
+    }
+    if (!this.mapVisual || this.mapVisual.id !== def.id) {
+      if (this.screen === 'race') this.mapVisualTask = this.loadMapVisual();
     }
   }
 
   /** Rebuild the circuit geometry, colliders and racers for the active map. */
   private rebuildTrack(def: GlbMapDef) {
     if (this.mapVisual) {
+      this.mapVisualCache.delete(this.mapVisual.id);
       this.mapVisual.dispose();
       this.mapVisual = null;
     }
@@ -1360,6 +1432,7 @@ export class Game {
     this.readAllTransforms(true);
     this.updateStandings();
     this.cameraRig.snap();
+    this.builtMapId = def.id;
   }
 
   /** Load the GLB world for the active map; stale loads are discarded. */
@@ -1370,19 +1443,12 @@ export class Game {
     this.mapLoadError = '';
     if (this.screen === 'race') this.hud.setMapLoading(true);
     try {
-      const visual = await loadGlbMap(def, def.theme.envIntensity, def.theme.lampScale, this.renderer.capabilities.getMaxAnisotropy());
-      if (seq !== this.mapLoadSeq) {
-        visual.dispose();
-        return;
-      }
-      this.mapVisual = visual;
+      const visual = await this.acquireMapVisual(def);
+      if (seq !== this.mapLoadSeq) return;
       if (this.mapPreloadId === def.id) this.mapPreloadId = '';
-      visual.setLightBudget(this.quality === 'high' ? 6 : this.quality === 'medium' ? 4 : 2);
-      this.scene.add(visual.group);
+      this.showMapVisual(def, visual);
       this.menu?.setTrackLoading(def.id, false);
       if (this.screen === 'race') this.hud.setMapLoading(false);
-      this.warmUpMap(visual);
-      this.scene.add(visual.group);
       if (visual.road && !getGlbRoadSurface(def.id)) {
         // Measure the visible road so colliders match the GLB road/barriers, then rebuild
         // physics + racers against it (the map visual we just loaded is kept).
