@@ -4,10 +4,13 @@ import type { GlbMapDef } from './glbMaps';
 import type { GlbRoadSurface } from './glbRoad';
 import { loadCachedBinary } from '../core/assetCache';
 import { finishAsset, startAsset, updateAsset } from '../core/assetProgress';
+import type { GlbHazardMesh } from './hazards';
 
 const loader = new GLTFLoader();
 
 const FOLIAGE_RE = /foliage|leaf|leaves|plant|grass|tree|bush|ivy/i;
+/** Mesh/node names that mark a real hazard prop or surface (used for collision/zone detection). */
+const HAZARD_NODE_RE = /^(WET_Puddle\d*|Puddle_\d+|Puddle\d+|Oil_\d+|WET_Oil|Detail_oil_?-?\d*|.*slick.*|Ramp_\d+|Barrel_\d+|Log_\d+)$/i;
 
 interface AmbientAnim {
   nodes: THREE.Object3D[];
@@ -21,6 +24,10 @@ export interface LoadedGlbMap {
   group: THREE.Group;
   /** World-space triangulation of the drivable road, when the map's road meshes were found. */
   road: GlbRoadSurface | null;
+  /** Hazard meshes detected in the GLB by name (puddles, oil, ramps, barrels, logs). */
+  hazards: GlbHazardMesh[];
+  /** Resolve a named hazard node so dynamic props can be moved by physics. */
+  getHazardNode(name: string): THREE.Object3D | null;
   update(dt: number, elapsed: number, target?: THREE.Vector3): void;
   /** Cap how many pooled street lights stay lit (0 disables them). */
   setLightBudget(count: number): void;
@@ -233,6 +240,7 @@ function collapseInstances(root: THREE.Object3D, animatedPrefixes: string[]): { 
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || (mesh as any).isSkinnedMesh || (mesh as any).isInstancedMesh) return;
     if (!mesh.geometry || !mesh.material) return;
+    if (HAZARD_NODE_RE.test(mesh.name || '')) return;
     if (Array.isArray(mesh.material) || mesh.geometry.morphAttributes?.position?.length) return;
     if (nodeAnimated(root, mesh, animatedPrefixes)) return;
     const p = mesh.matrixWorld.elements;
@@ -367,6 +375,19 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
   }
   // Extract the road triangulation before instance collapsing renames/merges mesh nodes.
   const road = extractRoadMesh(root, def.roadPattern);
+  // Capture named hazard meshes and their world-space bounds before collapsing instances.
+  const hazardNodes = new Map<string, THREE.Object3D>();
+  const hazards: GlbHazardMesh[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.name || !HAZARD_NODE_RE.test(mesh.name)) return;
+    hazardNodes.set(mesh.name, mesh);
+    const box = new THREE.Box3().setFromObject(mesh);
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const s = box.getSize(new THREE.Vector3());
+    hazards.push({ name: mesh.name, x: c.x, y: c.y, z: c.z, sizeX: s.x, sizeY: s.y, sizeZ: s.z });
+  });
   // Animated instanced nodes must stay whole; split the rest per world cell for culling.
   const gpuChunks = chunkGpuInstances(root, animatedPrefixes);
   const collapsed = collapseInstances(root, animatedPrefixes);
@@ -412,6 +433,10 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
     id: def.id,
     group,
     road,
+    hazards,
+    getHazardNode(name: string) {
+      return hazardNodes.get(name) ?? null;
+    },
     stats: { instances: collapsed.instances + gpuChunks, meshesCollapsed: collapsed.meshesCollapsed, lights: pool.length },
     setLightBudget(count: number) {
       lightBudget = Math.max(0, Math.min(pool.length, count));

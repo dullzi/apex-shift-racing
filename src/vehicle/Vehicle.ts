@@ -38,6 +38,10 @@ export interface VehicleTelemetry {
   shake: number;
   /** Average extra rolling resistance load across grounded wheels (0 on asphalt). */
   rollingLoad: number;
+  /** Active map-hazard grip multiplier (1 = none). */
+  hazardGrip: number;
+  /** Active map-hazard extra rolling load (0 = none). */
+  hazardDrag: number;
 }
 
 interface Quat {
@@ -86,6 +90,9 @@ export class Vehicle {
   private readonly surfaceOf: (colliderHandle: number) => SurfaceKind;
   private rollingLoad = 0;
   private shakeLevel = 0;
+  private hazardGrip = 1;
+  private hazardDrag = 0;
+  private launchTimer = 0;
 
   steerAngle = 0;
   nitro = 0.35;
@@ -105,6 +112,8 @@ export class Vehicle {
     surfaceGrips: [1, 1, 1, 1],
     shake: 0,
     rollingLoad: 0,
+    hazardGrip: 1,
+    hazardDrag: 0,
   };
 
   private rearGrip: number;
@@ -170,6 +179,19 @@ export class Vehicle {
     }
   }
 
+  /** Set by the map hazard system right before `step`: grip multiplier and extra rolling load. */
+  setHazardEffect(grip: number, drag: number) {
+    this.hazardGrip = grip;
+    this.hazardDrag = drag;
+  }
+
+  /** Give the car an upward launch impulse (jump ramp), bypassing the normal rise-speed cap briefly. */
+  launch(upSpeed: number) {
+    const v = this.body.linvel();
+    this.body.setLinvel({ x: v.x, y: Math.max(v.y, upSpeed), z: v.z }, true);
+    this.launchTimer = 0.45;
+  }
+
   reset(x: number, y: number, z: number, yaw = 0) {
     this.body.setTranslation({ x, y, z }, true);
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
@@ -185,6 +207,9 @@ export class Vehicle {
     }
     this.rollingLoad = 0;
     this.shakeLevel = 0;
+    this.hazardGrip = 1;
+    this.hazardDrag = 0;
+    this.launchTimer = 0;
   }
 
   /** Subscribe to "wheel rolled onto a different surface" events (particles Tahap 6, audio Tahap 7). */
@@ -207,7 +232,9 @@ export class Vehicle {
     const body = this.body;
     const q = body.rotation();
     const rawVel = body.linvel();
-    const linvel = { x: rawVel.x, y: clamp(rawVel.y, -MAX_FALL_SPEED, MAX_RISE_SPEED), z: rawVel.z };
+    const riseCap = this.launchTimer > 0 ? 30 : MAX_RISE_SPEED;
+    if (this.launchTimer > 0) this.launchTimer = Math.max(0, this.launchTimer - dt);
+    const linvel = { x: rawVel.x, y: clamp(rawVel.y, -MAX_FALL_SPEED, riseCap), z: rawVel.z };
     if (linvel.y !== rawVel.y) body.setLinvel(linvel, true);
 
     const forward = rotateByQuat({ x: 0, y: 0, z: 1 }, q);
@@ -261,6 +288,7 @@ export class Vehicle {
       }
     }
     if (groundedCount > 0) this.rollingLoad /= groundedCount;
+    this.rollingLoad += this.hazardDrag;
 
     // --- Steering ---------------------------------------------------------
     const speedT = clamp(speedAbs / c.steering.fullEffectSpeed, 0, 1);
@@ -337,10 +365,10 @@ export class Vehicle {
     else if (sliding && input.throttle > 0.1) rearTarget = lerp(c.grip.rear, c.grip.driftRear, slideT);
     this.rearGrip = moveTowards(this.rearGrip, rearTarget, c.grip.handbrakeRecoverRate * dt);
     // Per-wheel friction: base grip (front / rear with drift logic) x surface grip.
-    this.controller.setWheelFrictionSlip(0, c.grip.front * this.surfaceGrip[0]);
-    this.controller.setWheelFrictionSlip(1, c.grip.front * this.surfaceGrip[1]);
-    this.controller.setWheelFrictionSlip(2, this.rearGrip * this.surfaceGrip[2]);
-    this.controller.setWheelFrictionSlip(3, this.rearGrip * this.surfaceGrip[3]);
+    this.controller.setWheelFrictionSlip(0, c.grip.front * this.surfaceGrip[0] * this.hazardGrip);
+    this.controller.setWheelFrictionSlip(1, c.grip.front * this.surfaceGrip[1] * this.hazardGrip);
+    this.controller.setWheelFrictionSlip(2, this.rearGrip * this.surfaceGrip[2] * this.hazardGrip);
+    this.controller.setWheelFrictionSlip(3, this.rearGrip * this.surfaceGrip[3] * this.hazardGrip);
 
     // --- Wheel forces -----------------------------------------------------
     const frontEngine = driveForce * c.engine.frontTorqueBias * 0.5;
@@ -467,6 +495,8 @@ export class Vehicle {
     this.telemetry.lateralG = lateralAccel / 9.81;
     this.telemetry.shake = grounded ? this.shakeLevel : 0;
     this.telemetry.rollingLoad = this.rollingLoad;
+    this.telemetry.hazardGrip = this.hazardGrip;
+    this.telemetry.hazardDrag = this.hazardDrag;
     for (let i = 0; i < 4; i++) {
       this.telemetry.surfaces[i] = this.wheelSurface[i];
       this.telemetry.surfaceGrips[i] = this.surfaceGrip[i];

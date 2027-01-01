@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrackHazard } from './hazards';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SurfaceRegistry, type SurfaceKind } from './surfaces';
 import { createSurfaceTextures } from '../graphics/textures';
@@ -172,6 +173,8 @@ export interface TrackData {
   barrierOffsets?: number[];
   /** Per-sample visible road height measured from the GLB road mesh (GLB circuits only). */
   roadY?: number[];
+  /** Map hazards/traps parsed from config and/or GLB meshes. */
+  hazards: TrackHazard[];
 }
 
 function jumpElevation(jump: { from: number; to: number; height: number }, s: number): number {
@@ -303,6 +306,7 @@ function buildProceduralTrackData(mapId: MapId = 'downtown'): TrackData {
           }
         : null,
     bounds: { minX, maxX, minZ, maxZ },
+    hazards: [],
   };
 
   const n = samples.length;
