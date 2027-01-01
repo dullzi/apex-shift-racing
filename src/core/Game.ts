@@ -979,6 +979,27 @@ export class Game {
     this.afterTeleport();
   }
 
+  /** Put one racer back on their last checkpoint without touching lap progress or the other player. */
+  private resetRacerToCheckpoint(r: Racer) {
+    const cp = this.track.checkpoints[r.race.lastCheckpoint];
+    const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
+    r.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
+    r.race.wrongWay = false;
+    r.race.wrongWayTimer = 0;
+    this.readAllTransforms(true);
+    if (r === this.player) {
+      this.cameraRig.snap();
+      this.outOfBoundsTime = 0;
+    } else {
+      this.cameraRig2?.snap();
+    }
+    this.accumulator = 0;
+    r.braking = false;
+    r.brakeLightsOn = false;
+    r.hintIndex = nearestSampleIndex(this.track, r.curPos.x, r.curPos.z);
+    this.updateStandings();
+  }
+
   private afterTeleport() {
     this.readAllTransforms(true);
     this.cameraRig.snap();
@@ -1012,7 +1033,17 @@ export class Game {
     }
     if (this.input.wasPressed('F3')) this.hud.toggleDiagnostics();
     if (this.home) return;
-    if (this.input.wasPressed('KeyC')) {
+    if (this.versus) {
+      if (this.input.actionPressed('p1', 'camera')) {
+        this.cameraRig.cycle();
+        this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
+        this.audio.uiClick();
+      }
+      if (this.input.actionPressed('p2', 'camera')) {
+        this.cameraRig2?.cycle();
+        this.audio.uiClick();
+      }
+    } else if (this.input.actionPressed('solo', 'camera')) {
       this.cameraRig.cycle();
       this.hud.setCamera(CAMERA_MODE_LABELS[this.cameraRig.mode], this.cameraRig.mode);
       this.audio.uiClick();
@@ -1021,7 +1052,16 @@ export class Game {
       this.audio.toggleMute();
       this.hud.setMuted(this.audio.muted);
     }
-    if (this.input.wasPressed('KeyR')) {
+    if (this.versus) {
+      if (this.input.actionPressed('p1', 'reset') && this.player2 && !this.race.finished) {
+        this.resetRacerToCheckpoint(this.player);
+        this.audio.uiClick();
+      }
+      if (this.input.actionPressed('p2', 'reset') && this.player2 && !this.player2.race.finished) {
+        this.resetRacerToCheckpoint(this.player2);
+        this.audio.uiClick();
+      }
+    } else if (this.input.actionPressed('solo', 'reset')) {
       if (this.race.finished) this.restartRace();
       else this.resetToCheckpoint();
       this.audio.uiClick();
