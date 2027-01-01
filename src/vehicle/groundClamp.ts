@@ -44,7 +44,9 @@ export function probeGround(
   let maxGroundY = -Infinity;
   for (const wheel of wheelPositions) {
     _ray.origin.x = p.x + _right.x * wheel.x + _forward.x * wheel.z;
-    _ray.origin.y = p.y + 5.0;
+    // Start just above the chassis, never 5 m up: a nearby overpass/bridge level above
+    // the car must not shadow the actual road underneath it.
+    _ray.origin.y = p.y + 0.35;
     _ray.origin.z = p.z + _right.z * wheel.x + _forward.z * wheel.z;
     _ray.dir.x = 0;
     _ray.dir.y = -1;
@@ -61,6 +63,8 @@ export function probeGround(
     );
     if (!hit) continue;
     const hitY = _ray.origin.y - hit.timeOfImpact;
+    // Anything above the chassis is an overpass, not the ground under its wheels.
+    if (hitY > p.y + 0.35) continue;
     // A seam/hole that only reaches the far terrain plane is a miss, not ground.
     if (hitY < state.lastGroundY - 3) continue;
     if (hitY > maxGroundY) maxGroundY = hitY;
@@ -96,6 +100,8 @@ export function clampVehicleToGround(
   const p = body.translation();
   const floorY = state.groundY + clearance;
   if (p.y > floorY) return false;
+  // A huge upward jump means the probe found the wrong surface; never teleport the car up.
+  if (floorY - p.y > 1.0) return false;
   body.setTranslation({ x: p.x, y: floorY, z: p.z }, true);
   const lv = body.linvel();
   if (lv.y < 0) body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true);

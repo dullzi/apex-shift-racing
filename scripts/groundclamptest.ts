@@ -10,7 +10,7 @@ import { computeGlbRoadMetrics, type GlbRoadSurface } from '../src/world/glbRoad
 import { SurfaceRegistry } from '../src/world/surfaces';
 import { Vehicle } from '../src/vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../src/vehicle/config';
-import { clampVehicleToGround, type GroundProbeState } from '../src/vehicle/groundClamp';
+import { clampVehicleToGround, probeGround, type GroundProbeState } from '../src/vehicle/groundClamp';
 import { BODY_ORIGIN_HEIGHT } from '../src/graphics/carModels';
 
 const DT = 1 / 60;
@@ -195,6 +195,26 @@ async function main() {
       `${id.padEnd(22)} drops=${drops} clamps=${clampedCount} minTyreGap=${minPenetration.toFixed(4)}m fallback=${fallbackOk ? 'OK' : 'FAIL'} ${ok ? 'OK' : 'FAIL'}`,
     );
   }
+  // Overpass regression: an upper road level above the car must never shadow the ground under it.
+  {
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const surfaces = new SurfaceRegistry();
+    const lower = world.createCollider(RAPIER.ColliderDesc.cuboid(20, 0.5, 20).setTranslation(0, -0.5, 0));
+    const upper = world.createCollider(RAPIER.ColliderDesc.cuboid(20, 0.5, 20).setTranslation(0, 4.5, 0));
+    surfaces.set(lower.handle, 'asphalt');
+    surfaces.markGround(lower.handle);
+    surfaces.set(upper.handle, 'asphalt');
+    surfaces.markGround(upper.handle);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.75, 0));
+    const wheels = [{ x: -0.8, y: 0, z: 1.3 }, { x: 0.8, y: 0, z: 1.3 }, { x: -0.8, y: 0, z: -1.3 }, { x: 0.8, y: 0, z: -1.3 }];
+    const state: GroundProbeState = { lastGroundY: -10, groundY: -10, hit: false };
+    world.step();
+    probeGround(world, body, wheels, surfaces, state);
+    const ok = Math.abs(state.groundY) < 0.05 && state.hit;
+    if (!ok) failures++;
+    console.log(`overpass probe: groundY=${state.groundY.toFixed(4)} hit=${state.hit} (expected 0.00) ${ok ? 'OK' : 'FAIL'}`);
+  }
+
   if (failures) throw new Error(`${failures} map(s) failed the ground clamp`);
   console.log('OK: tyres never sink below the GLB road; raycast misses reuse last valid ground');
 }

@@ -30,6 +30,7 @@ import {
   glbMapTheme,
   applyGlbRoadMetrics,
   getGlbRoadSurface,
+  getMapHazards,
   registerGlbHazardMeshes,
   type GlbMapDef,
   type MapAtmosphere,
@@ -155,6 +156,7 @@ interface Racer {
   lastFrameSpeed: number;
   /** Ground probe state (last valid ground height + latest hit) for this car. */
   ground: GroundProbeState;
+  outOfBoundsTime: number;
 }
 
 export class Game {
@@ -221,7 +223,6 @@ export class Game {
   home = false;
   private accumulator = 0;
   private lastTime = 0;
-  private outOfBoundsTime = 0;
   private hazards: HazardManager | null = null;
   private hazardTime = 0;
 
@@ -469,6 +470,7 @@ export class Game {
       forward: new THREE.Vector3(0, 0, 1),
       lastFrameSpeed: 0,
       ground: { lastGroundY: slot.pos.y, groundY: slot.pos.y, hit: false },
+      outOfBoundsTime: 0,
     };
   }
 
@@ -1085,10 +1087,10 @@ export class Game {
     r.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
     r.race.wrongWay = false;
     r.race.wrongWayTimer = 0;
+    r.outOfBoundsTime = 0;
     this.readAllTransforms(true);
     if (r === this.player) {
       this.cameraRig.snap();
-      this.outOfBoundsTime = 0;
     } else {
       this.cameraRig2?.snap();
     }
@@ -1106,7 +1108,6 @@ export class Game {
     this.player.braking = false;
     this.player.brakeLightsOn = false;
     this.player.hintIndex = nearestSampleIndex(this.track, this.player.curPos.x, this.player.curPos.z);
-    this.outOfBoundsTime = 0;
     this.updateStandings();
   }
 
@@ -1642,15 +1643,13 @@ export class Game {
       this.showMapVisual(def, visual);
       this.menu?.setTrackLoading(def.id, false);
       if (this.screen === 'race') this.hud.setMapLoading(false);
-      const configHasHazards = this.track.hazards.length > 0;
-      const detectedHazards = configHasHazards ? 0 : registerGlbHazardMeshes(def.id, visual.hazards).length;
-      if (visual.road && (!getGlbRoadSurface(def.id) || detectedHazards > 0)) {
+      const detectedHazards = registerGlbHazardMeshes(def.id, visual.hazards).length;
+      const hazardsChanged = this.track.hazards.length !== getMapHazards(def.id).length;
+      if (visual.road && (!getGlbRoadSurface(def.id) || detectedHazards > 0 || hazardsChanged)) {
         // Measure the visible road so colliders match the GLB road/barriers, then rebuild
         // physics + racers against it (the map visual we just loaded is kept).
         if (!getGlbRoadSurface(def.id)) {
           applyGlbRoadMetrics(def.id, visual.road, computeGlbRoadMetrics(visual.road, this.track));
-        } else {
-          this.track.hazards = [...this.track.hazards];
         }
         if (this.mapId === def.id) {
           this.rebuildWorld(def);
@@ -1843,32 +1842,40 @@ ${parts[2]}   ${parts[3]}`;
     )
   }
 
-  /** Safety net: if the player ever ends up outside the barriers, put it back on the road. */
+  /** Safety net: any racer outside the track corridor goes back to its last checkpoint. */
   private guardTrackLimits() {
-    const p = this.vehicle.body.translation();
-    const prog = progressAt(this.track, p.x, p.z, this.player.hintIndex);
-    this.player.hintIndex = prog.index;
-    const sm = this.track.samples[prog.index];
-    const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
-    const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
-    const limit = barrierOffsetAt(this.track, prog.s);
-    const onTrack = Math.abs(lat) <= limit + 3 || nearShortcut;
-    const roadY = this.track.roadY?.[prog.index] ?? sm.pos.y;
-    if (!onTrack && (Math.abs(lat) > limit + 8 || p.y < roadY - 5)) {
-      this.outOfBoundsTime = 0;
-      this.resetToCheckpoint();
-      this.hud.flashNotice('Kembali ke lintasan');
-      return;
-    }
-    if (onTrack) {
-      this.outOfBoundsTime = 0;
-      return;
-    }
-    this.outOfBoundsTime += FIXED_DT;
-    if (this.outOfBoundsTime >= 1) {
-      this.outOfBoundsTime = 0;
-      this.resetToCheckpoint();
-      this.hud.flashNotice('Kembali ke lintasan');
+    const samples = this.track.samples;
+    const n = samples.length;
+    for (const r of this.racers) {
+      const p = r.vehicle.body.translation();
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        const q = samples[i].pos;
+        const d = (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      r.hintIndex = best;
+      const prog = progressAt(this.track, p.x, p.z, best);
+      const sm = samples[prog.index];
+      const lat = (p.x - sm.pos.x) * sm.right.x + (p.z - sm.pos.z) * sm.right.z;
+      const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
+      const limit = barrierOffsetAt(this.track, prog.s) + 2.2;
+      const roadY = this.track.roadY?.[prog.index] ?? sm.pos.y;
+      const outside = Math.abs(lat) > limit + 0.8 && !nearShortcut;
+      if (!outside) {
+        r.outOfBoundsTime = 0;
+        continue;
+      }
+      r.outOfBoundsTime += FIXED_DT;
+      if (Math.abs(lat) > limit + 3 || p.y < roadY - 6 || r.outOfBoundsTime >= 0.5) {
+        r.outOfBoundsTime = 0;
+        this.resetRacerToCheckpoint(r);
+        if (r.isPlayer || r === this.player2) this.hud.flashNotice('Kembali ke lintasan');
+      }
     }
   }
 

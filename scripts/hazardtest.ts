@@ -5,12 +5,12 @@
 //  - ramps launch the car airborne.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildTrackData, addTrackColliders } from '../src/world/track';
-import { GLB_MAPS } from '../src/world/glbMaps';
+import { GLB_MAPS, registerGlbHazardMeshes } from '../src/world/glbMaps';
 import { SurfaceRegistry } from '../src/world/surfaces';
 import { Vehicle } from '../src/vehicle/Vehicle';
 import { VEHICLE_CONFIG } from '../src/vehicle/config';
 import { HazardManager } from '../src/world/hazardPhysics';
-import { extractConfigHazards, hazardSummary, type TrackHazard } from '../src/world/hazards';
+import { extractConfigHazards, hazardSummary, hazardsFromGlbMeshes, insideHazard } from '../src/world/hazards';
 
 const DT = 1 / 60;
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
@@ -63,6 +63,29 @@ async function main() {
     }
     const g = car.telemetry.hazardGrip;
     check(`${def.id} / ${slip.type}`, g < 0.95, `hazardGrip=${g.toFixed(2)} drag=${car.telemetry.hazardDrag.toFixed(2)}`);
+  }
+
+  // --- GLB-detected hazards: merged with config and usable footprints -----
+  console.log('');
+  console.log('=== GLB hazard registration ===');
+  {
+    const glbRamp = hazardsFromGlbMeshes([{ name: 'Ramp_1', x: 10, y: 2, z: 20, sizeX: 5, sizeY: 1.2, sizeZ: 7 }])[0];
+    check('GLB ramp footprint triggers', insideHazard(glbRamp, 10.5, 20.5), `fx=${glbRamp.fx} radius=${glbRamp.radius}`);
+    const quarryTrack = buildTrackData('quarry_labyrinth');
+    const before = quarryTrack.hazards.length;
+    registerGlbHazardMeshes('quarry_labyrinth', [
+      { name: 'Detail_oil_0', x: 153.38, y: -9.17, z: -327.66, sizeX: 4, sizeY: 0.1, sizeZ: 4 },
+      { name: 'INST_barrel_5_205', x: 200, y: -16, z: -512, sizeX: 1, sizeY: 1.1, sizeZ: 1 },
+      { name: 'Detail2_oil_-2', x: 260, y: -15, z: -512, sizeX: 4, sizeY: 0.1, sizeZ: 4 },
+    ]);
+    const after = buildTrackData('quarry_labyrinth');
+    const barrel = after.hazards.find((h) => h.node === 'INST_barrel_5_205');
+    const oil = after.hazards.find((h) => h.node === 'Detail2_oil_-2');
+    check(
+      'quarry merges GLB hazards without duplicating config',
+      !!barrel && barrel.kind === 'solid' && !!oil && oil.kind === 'slippery' && after.hazards.filter((h) => Math.abs(h.x - 153.38) < 0.01 && Math.abs(h.z + 327.66) < 0.01).length === 1,
+      `hazards ${before} -> ${after.hazards.length}, barrel=${!!barrel}, oil=${!!oil}`,
+    );
   }
 
   // --- Pantai: barrel collision -------------------------------------------

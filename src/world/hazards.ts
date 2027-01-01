@@ -109,6 +109,10 @@ export function insideHazard(h: TrackHazard, x: number, z: number, margin = 0): 
     const lat = dx * -h.fz + dz * h.fx;
     return Math.abs(along) <= h.halfLength + margin && Math.abs(lat) <= h.halfWidth + margin;
   }
+  if (h.halfLength !== undefined && h.halfWidth !== undefined) {
+    // Meshes without a known forward vector (e.g. GLB ramps) still need a usable footprint.
+    return Math.abs(dx) <= Math.max(h.halfLength, h.halfWidth) + margin && Math.abs(dz) <= Math.max(h.halfLength, h.halfWidth) + margin;
+  }
   const r = (h.radius ?? 0) + margin;
   return dx * dx + dz * dz <= r * r;
 }
@@ -507,6 +511,7 @@ export function hazardsFromGlbMeshes(meshes: GlbHazardMesh[]): TrackHazard[] {
           x: m.x,
           y: m.y,
           z: m.z,
+          radius: Math.max(2.5, Math.min(5, Math.max(m.sizeX, m.sizeZ) / 2)),
           halfWidth: Math.max(2.5, Math.min(4.5, m.sizeX / 2)),
           halfLength: Math.max(3, Math.min(7, m.sizeZ / 2)),
           node: name,
@@ -523,7 +528,7 @@ export function hazardsFromGlbMeshes(meshes: GlbHazardMesh[]): TrackHazard[] {
           x: m.x,
           y: m.y,
           z: m.z,
-          radius: Math.max(0.35, Math.min(0.9, Math.max(m.sizeX, m.sizeZ) / 2)),
+          radius: Math.max(0.35, Math.min(1.2, Math.max(m.sizeX, m.sizeZ) / 2)),
           halfWidth: Math.max(0.35, Math.min(0.9, m.sizeX / 2)),
           halfLength: Math.max(0.35, Math.min(1.8, m.sizeZ / 2)),
           height: m.sizeY,
@@ -543,6 +548,7 @@ export function hazardsFromGlbMeshes(meshes: GlbHazardMesh[]): TrackHazard[] {
           z: m.z,
           radius: Math.max(1.5, Math.max(m.sizeX, m.sizeZ) / 2),
           gripMultiplier: 0.42,
+          node: name,
           handled: 'grip x0.42 + hambatan ringan (mesh GLB)',
         }),
       );
@@ -557,6 +563,7 @@ export function hazardsFromGlbMeshes(meshes: GlbHazardMesh[]): TrackHazard[] {
           z: m.z,
           radius: Math.max(1.2, Math.max(m.sizeX, m.sizeZ) / 2),
           gripMultiplier: 0.62,
+          node: name,
           handled: 'grip x0.62 + hambatan ringan (mesh GLB)',
         }),
       );
