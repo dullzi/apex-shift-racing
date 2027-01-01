@@ -1998,7 +1998,7 @@ ${parts[2]}   ${parts[3]}`;
               else this.audio.checkpoint();
               if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
             }
-          } else if (!accepted && crossedFinish && r.race.phase === 'racing' && (r.isPlayer || r === this.player2)) {
+          } else if (!accepted && crossedFinish && r.race.shouldResetForMissedGate() && (r.isPlayer || r === this.player2)) {
             // Missed an earlier gate this lap: go back to the last one taken instead of
             // letting the racer loop forever without progress.
             this.resetRacerToCheckpoint(r);

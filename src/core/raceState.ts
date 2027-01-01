@@ -35,6 +35,8 @@ export class RaceState {
 
   nextCheckpoint = 1;
   lastCheckpoint = 0;
+  /** Gates accepted on the current lap; 0 right after start/restart or a finish-line crossing. */
+  lapGatesPassed = 0;
 
   wrongWay = false;
   wrongWayTimer = 0;
@@ -59,6 +61,7 @@ export class RaceState {
     this.lapTimes = [];
     this.nextCheckpoint = 1;
     this.lastCheckpoint = 0;
+    this.lapGatesPassed = 0;
     this.wrongWay = false;
     this.wrongWayTimer = 0;
   }
@@ -120,6 +123,7 @@ export class RaceState {
     if (index === 0) {
       this.lapTimes.push(this.lapTime);
       if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
+      this.lapGatesPassed = 0;
       if (this.lap >= this.totalLaps) {
         this.phase = 'finished';
       } else {
@@ -128,6 +132,7 @@ export class RaceState {
         this.nextCheckpoint = 1;
       }
     } else {
+      this.lapGatesPassed += 1;
       this.nextCheckpoint = (index + 1) % this.checkpointCount;
     }
     return true;
@@ -139,10 +144,20 @@ export class RaceState {
    */
   finishAtLine(): boolean {
     if (this.phase !== 'racing' || this.lap < this.totalLaps) return false;
+    if (this.lapGatesPassed === 0) return false;
     this.lapTimes.push(this.lapTime);
     if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
     this.phase = 'finished';
     return true;
+  }
+
+  /**
+   * True when crossing the finish line out of order should send the racer back to their last
+   * checkpoint. Requires at least one gate taken this lap, so the start-line crossing right
+   * after the grid (and a fresh restart) never triggers a false "checkpoint missed" reset.
+   */
+  shouldResetForMissedGate(): boolean {
+    return this.phase === 'racing' && this.lapGatesPassed > 0;
   }
 
   /** Text shown big in the middle of the screen, or null. */
