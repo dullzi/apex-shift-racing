@@ -190,6 +190,8 @@ export class MenuFlow {
   private versusStage: 'off' | 'p1' | 'p2' | 'final' | 'controls-p1' | 'controls-p2' = 'off';
   private hidden = true;
   private garageReady: Promise<void> = Promise.resolve();
+  private garageLoaded = false;
+  private garageLoadingNow = false;
   private controls: Controls;
   private controlsScheme: SchemeName = 'solo';
   private controlsReturn: MenuScreen = 'home';
@@ -237,6 +239,12 @@ export class MenuFlow {
             <div class="vs-turn-tag hidden" id="cars-turn-tag">P1 · MERAH</div>
           </div>
           <button type="button" class="menu-back" data-action="back">← Kembali</button>
+        </div>
+        <div class="garage-loading hidden" id="garage-loading">
+          <div class="gl-kicker">Garage · 8 Mobil</div>
+          <div class="gl-title">MENYIAPKAN <span>GARASI</span></div>
+          <div class="gl-bar"><i id="garage-loading-bar"></i></div>
+          <div class="gl-pct" id="garage-loading-pct">0%</div>
         </div>
         <div class="cars-layout">
           <div class="garage-main">
@@ -758,6 +766,37 @@ export class MenuFlow {
     if (startBtn) startBtn.textContent = this.versusStage === 'final' ? '▶ MULAI 1 VS 1' : '▶ MULAI BALAP';
   }
 
+  private async loadGarageThenShow(carId: string) {
+    if (this.garageLoadingNow) return;
+    this.garageLoadingNow = true;
+    const screen = this.screens['cars'];
+    const overlay = this.root.querySelector<HTMLElement>('#garage-loading');
+    const bar = this.root.querySelector<HTMLElement>('#garage-loading-bar');
+    const pct = this.root.querySelector<HTMLElement>('#garage-loading-pct');
+    overlay?.classList.remove('hidden');
+    screen?.classList.add('garage-loading-on');
+    const setPct = (fraction: number) => {
+      const p = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+      if (bar) bar.style.width = `${p}%`;
+      if (pct) pct.textContent = `${p}%`;
+    };
+    setPct(0);
+    try {
+      await this.preview.prepareRemaining(
+        CAR_CONFIGS.map((c) => c.id),
+        (done, total) => setPct(total ? done / total : 1),
+      );
+      this.garageLoaded = true;
+    } finally {
+      this.garageLoadingNow = false;
+      overlay?.classList.add('hidden');
+      screen?.classList.remove('garage-loading-on');
+    }
+    if (this.screenName !== 'cars') return;
+    const car = CAR_CONFIGS[this.carFocus] ?? CAR_CONFIGS[0];
+    this.preview.setCar(car?.id ?? carId);
+  }
+
   private setPreviewStatus(status: PreviewStatus) {
     this.previewStatus = status;
     const overlay = this.root.querySelector<HTMLElement>('#car-preview-loading');
@@ -980,10 +1019,12 @@ export class MenuFlow {
       this.renderCarStats();
       this.renderCarStrip();
       const car = CAR_CONFIGS[this.carFocus] ?? CAR_CONFIGS[0];
-      this.preview.setCar(car.id);
       this.preview.start();
-      // Warm the rest of the garage in the background so switching is instant.
-      this.preview.preloadAll(CAR_CONFIGS.map((c) => c.id));
+      if (!this.garageLoaded) {
+        void this.loadGarageThenShow(car.id);
+      } else {
+        this.preview.setCar(car.id);
+      }
     } else {
       this.preview.stop();
     }

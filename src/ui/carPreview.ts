@@ -151,6 +151,25 @@ export class CarPreview {
     }
   }
 
+  /**
+   * Load and prepare every listed car, reporting progress. Used while the Garage
+   * loading state is visible so switching afterwards is an instant swap.
+   */
+  async prepareRemaining(ids: string[], onProgress?: (done: number, total: number) => void): Promise<void> {
+    const total = ids.length;
+    let done = 0;
+    onProgress?.(0, total);
+    for (const id of ids) {
+      try {
+        await this.prepare(id);
+      } catch {
+        // A failed model keeps its fallback; the remaining cars still prepare.
+      }
+      done++;
+      onProgress?.(done, total);
+    }
+  }
+
   /** Parse a car in the background so its switch becomes instant. */
   preload(id: string) {
     if (this.prepared.has(id) || this.preparing.has(id)) return;

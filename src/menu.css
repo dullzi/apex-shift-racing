@@ -2076,3 +2076,75 @@
     top: 52px;
   }
 }
+
+/* --- garage preload gate --- */
+.garage-loading {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+  background: rgba(10, 10, 12, 0.6);
+  border-top: 3px solid var(--accent);
+  border-bottom: 1px solid var(--line);
+}
+
+.garage-loading.hidden {
+  display: none;
+}
+
+.garage-loading .gl-kicker {
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.garage-loading .gl-title {
+  font-family: var(--display);
+  font-size: clamp(34px, 4.4vw, 62px);
+  font-weight: 800;
+  font-style: italic;
+  line-height: 0.95;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+
+.garage-loading .gl-title span {
+  color: var(--accent);
+}
+
+.garage-loading .gl-bar {
+  width: min(420px, 60%);
+  height: 5px;
+  background: rgba(245, 245, 245, 0.1);
+  transform: skewX(-14deg);
+  overflow: hidden;
+}
+
+.garage-loading .gl-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.12s linear;
+}
+
+.garage-loading .gl-pct {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.14em;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-screen[data-screen="cars"].garage-loading-on .cars-layout,
+.menu-screen[data-screen="cars"].garage-loading-on .menu-actions-row {
+  display: none;
+}
