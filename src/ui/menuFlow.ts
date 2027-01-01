@@ -353,12 +353,13 @@ export class MenuFlow {
           </div>
           <div class="menu-card controls-card">
             <div class="controls-grid">
-              <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera (Chase · Hood · Cockpit)</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>C</kbd></span><span>Ganti kamera · VS AI / P1 (P2: <kbd>V</kbd>)</span></div>
               <div class="ctrl-row"><span class="keys"><kbd>B</kbd></span><span>Tahan untuk lihat ke belakang</span></div>
               <div class="ctrl-row"><span class="keys"><kbd>M</kbd></span><span>Suara on / off</span></div>
               <div class="ctrl-row"><span class="keys"><kbd>P</kbd></span><span>Mode Promo · trailer sinematik</span></div>
               <div class="ctrl-row"><span class="keys"><kbd>N</kbd></span><span>Ganti peta</span></div>
-              <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>R</kbd></span><span>Reset ke checkpoint · VS AI / P1</span></div>
+              <div class="ctrl-row"><span class="keys"><kbd>Ctrl Kanan</kbd></span><span>Reset ke checkpoint · 1 VS 1 P2 (bisa diubah di atas)</span></div>
               <div class="ctrl-row"><span class="keys"><kbd>Esc</kbd></span><span>Jeda / lanjut</span></div>
             </div>
             <p class="settings-note">Mapping Gas · Rem · Kiri · Kanan · Nitro · Drift tersimpan otomatis di perangkat ini. Hint HUD mengikuti mapping yang dipakai.</p>

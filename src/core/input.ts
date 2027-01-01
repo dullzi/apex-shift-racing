@@ -1,5 +1,5 @@
 import type { VehicleInput } from '../vehicle/Vehicle';
-import type { Controls, SchemeName } from './controls';
+import type { ControlAction, Controls, SchemeName } from './controls';
 
 const BLOCK_DEFAULT = new Set([
   'ArrowUp',
@@ -52,6 +52,10 @@ export class Input {
   }
 
   /** Reads the vehicle input for a control scheme (default `solo`: arrows + Shift + Space). */
+  actionPressed(scheme: SchemeName, action: ControlAction): boolean {
+    return this.wasPressed(this.controls.get(scheme)[action]);
+  }
+
   vehicleInput(scheme: SchemeName = 'solo'): VehicleInput {
     return this.vehicleInputFor(this.controls.get(scheme));
   }

@@ -1,4 +1,4 @@
-export type ControlAction = 'throttle' | 'brake' | 'left' | 'right' | 'nitro' | 'drift';
+export type ControlAction = 'throttle' | 'brake' | 'left' | 'right' | 'nitro' | 'drift' | 'reset' | 'camera';
 export type SchemeName = 'solo' | 'p1' | 'p2';
 export type KeyMap = Record<ControlAction, string>;
 export type ControlSchemes = Record<SchemeName, KeyMap>;
@@ -10,6 +10,8 @@ export const CONTROL_ACTIONS: Array<{ action: ControlAction; label: string }> = 
   { action: 'right', label: 'Kanan' },
   { action: 'nitro', label: 'Nitro' },
   { action: 'drift', label: 'Drift' },
+  { action: 'reset', label: 'Reset Checkpoint' },
+  { action: 'camera', label: 'Ganti Kamera' },
 ];
 
 export const SCHEME_ORDER: SchemeName[] = ['solo', 'p1', 'p2'];
@@ -21,9 +23,9 @@ export const SCHEME_LABEL: Record<SchemeName, string> = {
 };
 
 export const DEFAULT_SCHEMES: ControlSchemes = {
-  solo: { throttle: 'ArrowUp', brake: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', nitro: 'ShiftLeft', drift: 'Space' },
-  p1: { throttle: 'KeyW', brake: 'KeyS', left: 'KeyA', right: 'KeyD', nitro: 'ShiftLeft', drift: 'Space' },
-  p2: { throttle: 'ArrowUp', brake: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', nitro: 'ShiftRight', drift: 'Slash' },
+  solo: { throttle: 'ArrowUp', brake: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', nitro: 'ShiftLeft', drift: 'Space', reset: 'KeyR', camera: 'KeyC' },
+  p1: { throttle: 'KeyW', brake: 'KeyS', left: 'KeyA', right: 'KeyD', nitro: 'ShiftLeft', drift: 'Space', reset: 'KeyR', camera: 'KeyC' },
+  p2: { throttle: 'ArrowUp', brake: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', nitro: 'ShiftRight', drift: 'Slash', reset: 'ControlRight', camera: 'KeyV' },
 };
 
 const STORAGE_KEY = 'neonapex.controls.v1';
