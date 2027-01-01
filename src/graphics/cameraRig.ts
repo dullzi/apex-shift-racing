@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import type { Vehicle } from '../vehicle/Vehicle';
 import { Cockpit } from './cockpit';
 
-export type CameraMode = 'chase' | 'hood' | 'cockpit';
+export type CameraMode = 'chase' | 'chaseClose' | 'hood' | 'cockpit';
 
 export const CAMERA_MODE_LABELS: Record<CameraMode, string> = {
   chase: 'Chase',
+  chaseClose: 'Chase Dekat',
   hood: 'Kap Mesin',
   cockpit: 'Kokpit Pengendara',
 };
 
-const MODE_ORDER: CameraMode[] = ['chase', 'hood', 'cockpit'];
+const MODE_ORDER: CameraMode[] = ['chase', 'chaseClose', 'hood', 'cockpit'];
 
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -92,15 +93,16 @@ export class CameraRig {
 
     const speed = Math.abs(vehicle.telemetry.signedSpeed);
     const nitro = vehicle.telemetry.nitroActive ? 1 : 0;
-    // Chase framing stays locked at every speed so the car never shrinks away
-    // at top speed or nitro; hood/cockpit keep their speed-based FOV kick.
-    const baseFov = this.mode === 'chase' ? 62 : this.mode === 'hood' ? 70 : 74;
-    // Nitro stretches the FOV by ~13 degrees for a wave of speed; it eases back
-    // more slowly than it kicks in so the surge reads as momentum.
-    const nitroKick = this.mode === 'chase' ? 13 : 12;
-    const targetFov = (this.mode === 'chase'
-      ? baseFov + speedFeel * 4
-      : baseFov + Math.min(1, speed / 70) * 8 + speedFeel * 5) + nitro * nitroKick;
+    const isChase = this.mode === 'chase' || this.mode === 'chaseClose';
+    const speedBlend = Math.min(1, speed / 70);
+    // Default chase widens with speed and nitro (pairs with the 200+ km/h blur);
+    // chaseClose keeps the tight fixed framing; hood/cockpit keep their own kick.
+    const baseFov = isChase ? 62 : this.mode === 'hood' ? 70 : 74;
+    const targetFov = this.mode === 'chaseClose'
+      ? baseFov
+      : this.mode === 'chase'
+        ? baseFov + speedBlend * 8 + nitro * 10
+        : baseFov + speedBlend * 8 + speedFeel * 5 + nitro * 12;
     const fovLambda = nitro ? 4.5 : 1.8;
 
     const lookTarget = this.lookBack ? 1 : 0;
@@ -112,13 +114,13 @@ export class CameraRig {
 
     this.cockpit.group.visible = this.mode === 'cockpit' && b < 0.5;
 
-    if (this.mode === 'chase') {
+    if (isChase) {
       this.flatForward.set(this.forward.x, 0, this.forward.z);
       if (this.flatForward.lengthSq() < 1e-5) this.flatForward.set(0, 0, 1);
       this.flatForward.normalize();
 
       this.camera.up.set(0, 1, 0);
-      const dist = 7.4;
+      const dist = this.mode === 'chase' ? 7.4 + speedBlend * 1.6 : 7.4;
       const height = 2.9;
       this.targetPos.copy(this.carPos).addScaledVector(this.flatForward, -dist);
       this.targetPos.y = this.carPos.y + height;
