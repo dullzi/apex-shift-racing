@@ -125,7 +125,7 @@ export class Minimap {
     return wz * this.scale + this.offY;
   }
 
-  draw(carX: number, carZ: number, fx: number, fz: number, cars: MinimapCar[] = []) {
+  draw(carX: number, carZ: number, fx: number, fz: number, cars: MinimapCar[] = [], arrowColor = '#ff5a1f') {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.size, this.size);
@@ -158,7 +158,7 @@ export class Minimap {
     ctx.lineTo(px - dx * len * 0.65 + nx * perp, py - dy * len * 0.65 + ny * perp);
     ctx.lineTo(px - dx * len * 0.65 - nx * perp, py - dy * len * 0.65 - ny * perp);
     ctx.closePath();
-    ctx.fillStyle = '#ff5a1f';
+    ctx.fillStyle = arrowColor;
     ctx.fill();
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
     ctx.lineWidth = 2;
@@ -257,12 +257,16 @@ export class Hud {
     p2: { x: number; z: number; fx: number; fz: number },
   ) {
     if (!this.mapP1 || !this.mapP2) return;
-    this.mapP1.draw(p1.x, p1.z, p1.fx, p1.fz, [
-      { x: p2.x, z: p2.z, color: 0xf5f5f5, isPlayer: false },
-    ]);
-    this.mapP2.draw(p2.x, p2.z, p2.fx, p2.fz, [
-      { x: p1.x, z: p1.z, color: 0xf5f5f5, isPlayer: false },
-    ]);
+    this.mapP1.draw(
+      p1.x, p1.z, p1.fx, p1.fz,
+      [{ x: p2.x, z: p2.z, color: 0xf5f5f5, isPlayer: false }],
+      '#ff5a1f',
+    );
+    this.mapP2.draw(
+      p2.x, p2.z, p2.fx, p2.fz,
+      [{ x: p1.x, z: p1.z, color: 0xff5a1f, isPlayer: false }],
+      '#f5f5f5',
+    );
   }
 
   setPauseMeta(text: string) {
