@@ -236,6 +236,7 @@ export class Hud {
   private lastGear = '';
   private lastDrift = false;
   private lastNitroActive = false;
+  private speedFxOn = false;
   private lastCenter = '';
   private lastPos = '';
   private lastResKey = '';
@@ -419,6 +420,13 @@ export class Hud {
       this.drift.classList.toggle('on', t.sliding);
       this.lastDrift = t.sliding;
     }
+  }
+
+  /** Radial speed lines + chromatic vignette above 85% top speed on NOS. */
+  setSpeedFx(on: boolean) {
+    if (on === this.speedFxOn) return;
+    this.speedFxOn = on;
+    this.hudRoot.classList.toggle('speed-fx-on', on);
   }
 
   updateRace(race: RaceState, carX: number, carZ: number, fx: number, fz: number, view?: RaceView) {

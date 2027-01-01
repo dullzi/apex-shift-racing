@@ -36,7 +36,7 @@ export class AudioEngine {
   readonly ctx: AudioContext | null = null;
   muted = false;
   /** One-shot trigger counters, handy for verification/debugging. */
-  readonly events = { whoosh: 0, thump: 0, beep: 0, checkpoint: 0, lap: 0, finish: 0, click: 0 };
+  readonly events = { whoosh: 0, blowoff: 0, crackle: 0, thump: 0, beep: 0, checkpoint: 0, lap: 0, finish: 0, click: 0 };
 
   private master: GainNode | null = null;
   private padGain: GainNode | null = null;
@@ -197,7 +197,7 @@ export class AudioEngine {
     const rpm01 = Math.max(0, Math.min(1, (tel.rpm - 0.14) / 0.86));
     const speed01 = Math.min(1, Math.abs(tel.signedSpeed) / 75);
     const boost = tel.nitroActive ? 1 : 0;
-    const baseFreq = 46 + rpm01 * 165 + speed01 * 22 + boost * 26;
+    const baseFreq = 46 + rpm01 * 165 + speed01 * 22 + boost * 38;
     ch.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.035);
     ch.engineOsc2.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.035);
     const cutoff = 280 + rpm01 * 1250 + frame.throttle * 620 + boost * 900;
@@ -217,9 +217,11 @@ export class AudioEngine {
     ch.screechGain.gain.setTargetAtTime(Math.max(0.0001, screechLevel), t, 0.07);
     ch.screechFilter.frequency.setTargetAtTime(1500 + Math.min(1, Math.abs(tel.slipAngle)) * 600 + speed01 * 400, t, 0.1);
 
-    // --- Nitro ignition whoosh on the rising edge ---
+    // --- Nitro ignition whoosh (rising edge) and blow-off/crackle (release) ---
     if (tel.nitroActive && !ch.nitroWasActive && active) {
       this.playWhoosh();
+    } else if (!tel.nitroActive && ch.nitroWasActive && active) {
+      this.playBlowOff();
     }
     ch.nitroWasActive = tel.nitroActive;
 
@@ -345,8 +347,20 @@ export class AudioEngine {
 
   private playWhoosh() {
     this.events.whoosh++;
-    this.noiseBurst(0.55, 0.3, 'bandpass', 320, 3400);
-    this.tone(180, 0.25, 0.06, 'sawtooth', 0, 520);
+    this.noiseBurst(0.7, 0.34, 'bandpass', 260, 4200);
+    this.noiseBurst(0.4, 0.16, 'highpass', 2200);
+    this.tone(180, 0.28, 0.07, 'sawtooth', 0, 560);
+  }
+
+  private playBlowOff() {
+    this.events.blowoff++;
+    this.noiseBurst(0.34, 0.24, 'bandpass', 2600, 420);
+    this.noiseBurst(0.16, 0.12, 'highpass', 3400);
+    // A few soft exhaust crackles right after lifting off.
+    for (let i = 0; i < 3; i++) {
+      this.noiseBurst(0.05, 0.09 - i * 0.02, 'bandpass', 900 + Math.random() * 900);
+      this.events.crackle++;
+    }
   }
 
   private playThump(strength: number) {

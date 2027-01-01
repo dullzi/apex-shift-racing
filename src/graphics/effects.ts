@@ -146,11 +146,9 @@ const SKID_COUNT = 360;
 
 export class DriveEffects {
   private smoke: ParticlePool;
-  private flames: ParticlePool;
   private skidMesh: THREE.InstancedMesh;
   private skidCursor = 0;
   private smokeAccum = 0;
-  private flameAccum = 0;
 
   private forward = new THREE.Vector3();
   private right = new THREE.Vector3();
@@ -159,7 +157,6 @@ export class DriveEffects {
 
   constructor(private scene: THREE.Scene) {
     this.smoke = new ParticlePool(scene, 180, false);
-    this.flames = new ParticlePool(scene, 90, true);
 
     const skidGeo = new THREE.PlaneGeometry(0.24, 0.42);
     skidGeo.rotateX(-Math.PI / 2);
@@ -186,10 +183,9 @@ export class DriveEffects {
 
   reset() {
     this.smokeAccum = 0;
-    this.flameAccum = 0;
   }
 
-  update(dt: number, vehicle: Vehicle, bodyPos: THREE.Vector3, bodyQuat: THREE.Quaternion, visual: CarVisual, braking: boolean) {
+  update(dt: number, vehicle: Vehicle, _bodyPos: THREE.Vector3, bodyQuat: THREE.Quaternion, _visual: CarVisual, braking: boolean) {
     const t = vehicle.telemetry;
     const ctrl = vehicle.controller;
     this.forward.set(0, 0, 1).applyQuaternion(bodyQuat);
@@ -249,39 +245,11 @@ export class DriveEffects {
       this.skidMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // --- Nitro flames from the exhaust tips --------------------------------------
-    if (t.nitroActive) {
-      this.flameAccum += dt * 230;
-      while (this.flameAccum >= 1) {
-        this.flameAccum -= 1;
-        for (const local of visual.exhausts) {
-          this.tmp.copy(local).applyQuaternion(bodyQuat).add(bodyPos);
-          const hot = Math.random();
-          this.flames.emit({
-            x: this.tmp.x, y: this.tmp.y, z: this.tmp.z,
-            vx: -this.forward.x * (6 + Math.random() * 7) + (Math.random() - 0.5) * 1.2,
-            vy: 0.3 + Math.random() * 0.8,
-            vz: -this.forward.z * (6 + Math.random() * 7) + (Math.random() - 0.5) * 1.2,
-            maxLife: 0.18 + Math.random() * 0.16,
-            s0: 0.5, s1: 0.14,
-            a0: 0.95,
-            r: 1, g: 0.55 + hot * 0.35, b: 0.18 + (1 - hot) * 0.5,
-            drag: 3,
-            gravity: 0,
-          });
-        }
-      }
-    } else {
-      this.flameAccum = 0;
-    }
-
     this.smoke.update(dt);
-    this.flames.update(dt);
   }
 
   dispose() {
     this.scene.remove(this.smoke.points);
-    this.scene.remove(this.flames.points);
     this.scene.remove(this.skidMesh);
   }
 }

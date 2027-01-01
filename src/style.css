@@ -832,6 +832,48 @@ kbd {
   }
 }
 
+/* --- NOS radial speed lines + chromatic vignette (high speed only) --- */
+#nos-speed-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+#hud.speed-fx-on #nos-speed-fx {
+  opacity: 1;
+}
+
+#nos-speed-fx .speed-rays {
+  position: absolute;
+  inset: -25%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0) 0deg 1.5deg, rgba(210, 242, 255, 0.5) 1.5deg 1.68deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 44%, #000 90%);
+  mask-image: radial-gradient(ellipse at center, transparent 44%, #000 90%);
+  opacity: 0.55;
+  animation: speed-rays-drift 0.42s linear infinite;
+}
+
+#nos-speed-fx .speed-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 52%, rgba(255, 60, 60, 0.1) 86%, rgba(255, 60, 60, 0.24) 100%),
+    radial-gradient(ellipse at center, transparent 57%, rgba(0, 210, 255, 0.12) 87%, rgba(0, 210, 255, 0.26) 100%),
+    radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.16) 76%, rgba(2, 4, 12, 0.56) 100%);
+}
+
+@keyframes speed-rays-drift {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  to {
+    transform: rotate(6deg) scale(1.08);
+  }
+}
+
 #hud.nitro-on .dash {
   border-color: rgba(255, 190, 80, 0.65);
   box-shadow: 0 0 30px rgba(255, 150, 50, 0.35), inset 0 0 22px rgba(255, 170, 60, 0.12), 0 12px 30px rgba(0, 0, 0, 0.38);

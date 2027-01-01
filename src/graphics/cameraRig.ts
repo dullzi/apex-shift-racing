@@ -22,6 +22,8 @@ export class CameraRig {
   private smoothedFov = 62;
   private initialized = false;
   private shakeTime = 0;
+  private nitroShakeTime = 0;
+  private nitroShakeBlend = 0;
   private lookBack = false;
   private lookBackBlend = 0;
 
@@ -69,7 +71,8 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number, vehicle: Vehicle, pos?: THREE.Vector3, quat?: THREE.Quaternion, speedFeel = 0) {
+  update(dtRaw: number, vehicle: Vehicle, pos?: THREE.Vector3, quat?: THREE.Quaternion, speedFeel = 0) {
+    const dt = Math.min(dtRaw, 0.05);
     // Follow the render interpolated transform when supplied so the camera never
     // alternates between two physics steps while the car visual interpolates.
     if (pos) this.carPos.copy(pos);
@@ -92,8 +95,13 @@ export class CameraRig {
     // Chase framing stays locked at every speed so the car never shrinks away
     // at top speed or nitro; hood/cockpit keep their speed-based FOV kick.
     const baseFov = this.mode === 'chase' ? 62 : this.mode === 'hood' ? 70 : 74;
-    const targetFov = this.mode === 'chase' ? baseFov : baseFov + Math.min(1, speed / 70) * 8 + nitro * 10 + speedFeel * 5;
-    const fovLambda = nitro ? 4 : 2.5;
+    // Nitro stretches the FOV by ~13 degrees for a wave of speed; it eases back
+    // more slowly than it kicks in so the surge reads as momentum.
+    const nitroKick = this.mode === 'chase' ? 13 : 12;
+    const targetFov = (this.mode === 'chase'
+      ? baseFov + speedFeel * 4
+      : baseFov + Math.min(1, speed / 70) * 8 + speedFeel * 5) + nitro * nitroKick;
+    const fovLambda = nitro ? 4.5 : 1.8;
 
     const lookTarget = this.lookBack ? 1 : 0;
     const blendRate = this.lookBack ? 16 : 10;
@@ -211,6 +219,19 @@ export class CameraRig {
       this.camera.position.y += oy * amp * 0.8;
       this.camera.position.z += oz * amp;
       this.camera.rotateZ(Math.sin(t * 0.9) * amp * (this.mode === 'cockpit' ? 0.4 : 0.05));
+    }
+
+    // Subtle high-frequency NOS micro-shake: tiny amplitude, never nauseating.
+    const nitroTarget = nitro && !this.lookBack ? 1 : 0;
+    this.nitroShakeBlend += (nitroTarget - this.nitroShakeBlend) * (1 - Math.exp(-10 * dt));
+    if (this.nitroShakeBlend > 0.002) {
+      this.nitroShakeTime += dt;
+      const nt = this.nitroShakeTime;
+      const amp = (this.mode === 'cockpit' ? 0.0035 : 0.009) * this.nitroShakeBlend;
+      const sx = Math.sin(nt * 61.0) * 0.55 + Math.sin(nt * 97.3 + 1.1) * 0.45;
+      const sy = Math.sin(nt * 73.0 + 0.6) * 0.55 + Math.sin(nt * 113.7 + 2.3) * 0.45;
+      this.camera.position.x += sx * amp;
+      this.camera.position.y += sy * amp;
     }
   }
 }

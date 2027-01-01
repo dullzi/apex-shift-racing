@@ -42,6 +42,7 @@ import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCar
 import { scheduleIdle, whenIdle } from './preloadQueue';
 import { trackTiers } from '../ui/trackTiers';
 import { DriveEffects } from '../graphics/effects';
+import { NosVfx } from '../graphics/nosVfx';
 import { CameraRig, CAMERA_MODE_LABELS } from '../graphics/cameraRig';
 import { SpeedFeel, speedFeelTarget } from '../graphics/speedFeel';
 import { RaceState } from './raceState';
@@ -191,6 +192,7 @@ export class Game {
   private celebrationDone = false;
   private celebrationFx: CelebrationFx | null = null;
   readonly effects: DriveEffects;
+  readonly nosVfx: NosVfx;
   readonly cameraRig: CameraRig;
   readonly controls = new Controls();
   readonly input = new Input(this.controls);
@@ -298,6 +300,7 @@ export class Game {
     this.vehicle = this.player.vehicle;
 
     this.effects = new DriveEffects(this.scene);
+    this.nosVfx = new NosVfx(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.cameraRig.camera);
@@ -1084,6 +1087,7 @@ export class Game {
         // GLB PBR materials need the sky environment to pick up reflections.
         this.scene.environment = this.envTexture;
         this.effects.reset();
+        this.nosVfx.reset();
         this.showcaseVisual = null;
         this.showcaseBoxT = 2;
       }
@@ -1440,6 +1444,7 @@ export class Game {
     for (const r of this.racers) r.visual.group.visible = (!this.home || r.isPlayer) && this.visualUsable(r.visual);
     void this.setCarId(this.carId);
     this.effects.reset();
+    this.nosVfx.reset();
     this.readAllTransforms(true);
     this.updateStandings();
     this.cameraRig.snap();
@@ -1665,6 +1670,7 @@ ${parts[2]}   ${parts[3]}`;
 
   /** Menu background: show the selected car on a slow turntable camera. */
   private frameMenu(dt: number) {
+    this.nosVfx.reset();
     this.menuTime += dt;
     this.mapVisual?.update(dt, performance.now() / 1000, this.player?.renderPos);
     for (const r of this.racers) {
@@ -1911,6 +1917,24 @@ ${parts[2]}   ${parts[3]}`;
       }
     }
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);
+    const p1Input = this.input.vehicleInput(this.versus ? 'p1' : 'solo');
+    for (const r of this.racers) {
+      const isP2 = this.versus && r === this.player2;
+      const isHuman = r.isPlayer || isP2;
+      const throttle = r.isPlayer ? p1Input.throttle : isP2 ? this.input.vehicleInput('p2').throttle : r.vehicle.telemetry.nitroActive ? 1 : 0;
+      this.nosVfx.update(dt, {
+        visual: r.visual,
+        pos: r.renderPos,
+        quat: r.renderQuat,
+        telemetry: r.vehicle.telemetry,
+        throttle,
+        isHuman,
+      }, this.quality);
+    }
+    this.nosVfx.updatePools(dt, this.cameraRig.camera.quaternion);
+    const topSpeed = this.vehicle.config.engine.topSpeed;
+    const speedRatio = Math.abs(this.vehicle.telemetry.signedSpeed) / Math.max(1, topSpeed);
+    this.hud.setSpeedFx(this.vehicle.telemetry.nitroActive && !this.paused && speedRatio > 0.85);
     this.cameraRig.setLookBack(this.input.isDown('KeyB') && !this.paused && !this.home);
     if (this.celebration) this.updateCelebration(dt);
     const feelOn = !this.paused && !this.home && !this.celebration && !this.race.finished && this.screen === 'race';
