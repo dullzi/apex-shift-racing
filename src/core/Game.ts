@@ -41,7 +41,7 @@ import { SurfaceRegistry, SURFACES } from '../world/surfaces';
 import { HazardManager } from '../world/hazardPhysics';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import type { CarType } from '../graphics/carModels';
-import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb } from '../vehicle/groundClamp';
+import { CHASSIS_FLOOR_MARGIN, preventVehicleClimb, sampleGroundHeightAt } from '../vehicle/groundClamp';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
 import { scheduleIdle, whenIdle } from './preloadQueue';
 import { trackTiers } from '../ui/trackTiers';
@@ -817,7 +817,6 @@ export class Game {
     this.menu.setHidden(true);
     this.menuAudio.startRace();
     document.getElementById('hud')?.classList.remove('menu-open');
-    this.ensureRaceWorld();
     this.restoreRaceRender();
     this.audio.setPaused(false);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
@@ -842,6 +841,10 @@ export class Game {
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     try {
       this.setRaceLoading('Menyiapkan balapan', `Memuat lintasan ${mapName}…`, 10, task);
+      await nextFrame();
+      this.setRaceLoading('Menyiapkan balapan', 'Menyusun lintasan & lawan…', 25, task);
+      await nextFrame();
+      this.ensureRaceWorld();
       if (!this.mapVisual || this.mapVisual.id !== this.mapId) {
         this.mapLoadError = '';
         await Promise.race([this.mapVisualTask, new Promise<void>((resolve) => setTimeout(resolve, 20000))]);
@@ -928,6 +931,11 @@ export class Game {
     this.home = false;
     this.menu.setHidden(true);
     this.menuAudio.startRace();
+    const task = ++this.loadingOverlayTask;
+    this.raceReady = false;
+    this.setRaceLoading('Menyiapkan 1 VS 1', 'Menyusun lintasan & mobil…', 40, task);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     this.ensureRaceWorld();
     document.getElementById('hud')?.classList.add('menu-open');
     document.getElementById('hud')?.classList.add('versus-on');
@@ -956,7 +964,14 @@ export class Game {
     void this.loadRacerGlb(p2, car2);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
     this.restartRace();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (task === this.loadingOverlayTask) {
+      this.hideRaceLoading();
+      this.raceReady = true;
+    }
     this.lastTime = performance.now();
+    this.accumulator = 0;
     this.maximizeCameraRig();
   }
 
@@ -1071,22 +1086,28 @@ export class Game {
     if (this.paused) this.setPaused(false);
   }
 
-  private resetToCheckpoint() {
-    const cp = this.track.checkpoints[this.race.lastCheckpoint];
+  /** Place a racer on the road at their last checkpoint, velocity zeroed and ground state fresh. */
+  private respawnRacerAtCheckpoint(r: Racer): void {
+    const cp = this.track.checkpoints[r.race.lastCheckpoint];
+    const expectedY = roadHeightAt(this.track, cp.s);
+    const groundY = sampleGroundHeightAt(this.world, r.vehicle.body, cp.pos.x, cp.pos.z, expectedY, this.surfaces);
     const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
-    this.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
-    this.race.wrongWay = false;
-    this.race.wrongWayTimer = 0;
+    r.vehicle.reset(cp.pos.x, groundY + 0.75, cp.pos.z, yaw);
+    r.ground.lastGroundY = groundY;
+    r.ground.groundY = groundY;
+    r.ground.hit = true;
+    r.race.wrongWay = false;
+    r.race.wrongWayTimer = 0;
+  }
+
+  private resetToCheckpoint() {
+    this.respawnRacerAtCheckpoint(this.player);
     this.afterTeleport();
   }
 
   /** Put one racer back on their last checkpoint without touching lap progress or the other player. */
   private resetRacerToCheckpoint(r: Racer) {
-    const cp = this.track.checkpoints[r.race.lastCheckpoint];
-    const yaw = Math.atan2(cp.tangent.x, cp.tangent.z);
-    r.vehicle.reset(cp.pos.x, roadHeightAt(this.track, cp.s) + 0.75, cp.pos.z, yaw);
-    r.race.wrongWay = false;
-    r.race.wrongWayTimer = 0;
+    this.respawnRacerAtCheckpoint(r);
     r.outOfBoundsTime = 0;
     this.readAllTransforms(true);
     if (r === this.player) {
@@ -1796,12 +1817,22 @@ ${parts[2]}   ${parts[3]}`;
         if (crossed >= 0) {
           const cp = this.track.checkpoints[crossed];
           const vel = r.vehicle.body.linvel();
-          const accepted = r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
-          if (accepted && (r.isPlayer || r === this.player2)) {
-            if (r.race.finished) this.audio.finish();
-            else if (crossed === 0) this.audio.lapComplete();
-            else this.audio.checkpoint();
-            if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
+          const vAlong = vel.x * cp.tangent.x + vel.z * cp.tangent.z;
+          const accepted = r.race.passCheckpoint(crossed, vAlong);
+          const crossedFinish = crossed === 0 && vAlong > 0.5;
+          const rescuedFinish = !accepted && crossedFinish && r.race.finishAtLine();
+          if (accepted || rescuedFinish) {
+            if (r.isPlayer || r === this.player2) {
+              if (r.race.finished) this.audio.finish();
+              else if (crossed === 0) this.audio.lapComplete();
+              else this.audio.checkpoint();
+              if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
+            }
+          } else if (!accepted && crossedFinish && r.race.phase === 'racing' && (r.isPlayer || r === this.player2)) {
+            // Missed an earlier gate this lap: go back to the last one taken instead of
+            // letting the racer loop forever without progress.
+            this.resetRacerToCheckpoint(r);
+            this.hud.flashNotice('Cekpoin terlewat — kembali ke cekpoin');
           }
         }
       }

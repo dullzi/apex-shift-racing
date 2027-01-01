@@ -329,7 +329,7 @@ export class MenuFlow {
           <button type="button" class="menu-btn primary" id="tracks-start-btn" data-action="start">▶ MULAI BALAP</button>
           <button type="button" class="menu-btn ghost" id="tracks-controls-btn" data-action="controls">✎ Customize Kontrol</button>
           <div class="track-loading hidden" id="track-loading">◌ Menyiapkan trek…</div>
-          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
+          <div class="menu-hint"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> pilih trek · <kbd>Enter</kbd> mulai · <kbd>Esc</kbd> kembali</div>
         </div>
       </section>
 
@@ -564,11 +564,33 @@ export class MenuFlow {
       } else if (visible === 'tracks') {
         const tier = this.tierTracks();
         const idx = Math.max(0, tier.indexOf(this.state.trackId));
+        const pickTrack = (next: string | undefined) => {
+          if (!next || next === this.state.trackId) return;
+          this.cb.onUiSound?.('tick');
+          this.cb.onTrack(next);
+          this.cb.onPreloadTrack?.(next);
+        };
         if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
           e.preventDefault();
           const dir = e.code === 'ArrowRight' ? 1 : -1;
-          const next = tier[(idx + dir + tier.length) % tier.length];
-          if (next) this.cb.onTrack(next);
+          pickTrack(tier[(idx + dir + tier.length) % tier.length]);
+        } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+          e.preventDefault();
+          const grid = this.root.querySelector<HTMLElement>('#track-grid');
+          const cards = Array.from(this.root.querySelectorAll<HTMLElement>('#track-grid .track-card'));
+          if (grid && cards.length) {
+            const top = cards[0].offsetTop;
+            const cols = Math.max(1, cards.filter((c) => c.offsetTop === top).length);
+            const rows = Math.ceil(cards.length / cols);
+            const row = Math.floor(idx / cols);
+            const col = idx % cols;
+            let targetRow = row + (e.code === 'ArrowDown' ? 1 : -1);
+            if (targetRow < 0) targetRow = rows - 1;
+            else if (targetRow >= rows) targetRow = 0;
+            let target = targetRow * cols + col;
+            if (target >= cards.length) target = cards.length - 1;
+            pickTrack(cards[target]?.dataset.track);
+          }
         } else if (e.code === 'Enter') {
           e.preventDefault();
           this.cb.onUiClick();
