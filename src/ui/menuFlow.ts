@@ -1044,6 +1044,15 @@ export class MenuFlow {
     return this.garageReady;
   }
 
+  /** Boot-screen preparation: parse and cache every garage car, then mark the garage ready. */
+  async prepareGarageForBoot(onProgress?: (done: number, total: number) => void): Promise<void> {
+    await this.preview.prepareRemaining(
+      CAR_CONFIGS.map((c) => c.id),
+      onProgress,
+    );
+    this.garageLoaded = true;
+  }
+
   setHidden(hidden: boolean) {
     this.hidden = hidden;
     this.root.classList.toggle('hidden', hidden);

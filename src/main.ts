@@ -25,7 +25,11 @@ async function boot() {
   const game = new Game(canvas);
   (window as unknown as { __neonApex?: Game }).__neonApex = game;
 
-  await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 20000))]);
+  await Promise.race([
+    game.bootPrepare((done, total, label) => renderBoot(done / Math.max(1, total), label)),
+    new Promise((resolve) => setTimeout(resolve, 60000)),
+  ]);
+  await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 15000))]);
   // Every awaited asset has settled: land on a real 100% before entering the menu.
   renderBoot(1, 'selesai');
   unsubscribe();
