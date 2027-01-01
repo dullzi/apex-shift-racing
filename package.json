@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "simtest": "tsx scripts/simtest.ts",
     "tracktest": "tsx scripts/tracktest.ts",
-    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts && tsx scripts/nitrotest.ts && tsx scripts/landingtest.ts && tsx scripts/glbphysicstest.ts && tsx scripts/maptest.ts && tsx scripts/groundclamptest.ts && tsx scripts/hazardtest.ts && tsx scripts/regressiontest.ts",
+    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts && tsx scripts/nitrotest.ts && tsx scripts/landingtest.ts && tsx scripts/glbphysicstest.ts && tsx scripts/maptest.ts && tsx scripts/groundclamptest.ts && tsx scripts/hazardtest.ts && tsx scripts/regressiontest.ts && tsx scripts/resettest.ts",
     "surfacetest": "tsx scripts/surfacetest.ts",
     "aitest": "tsx scripts/aitest.ts",
     "nitrotest": "tsx scripts/nitrotest.ts",
@@ -18,7 +18,8 @@
     "maptest": "tsx scripts/maptest.ts",
     "groundclamptest": "tsx scripts/groundclamptest.ts",
     "hazardtest": "tsx scripts/hazardtest.ts",
-    "regressiontest": "tsx scripts/regressiontest.ts"
+    "regressiontest": "tsx scripts/regressiontest.ts",
+    "resettest": "tsx scripts/resettest.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
