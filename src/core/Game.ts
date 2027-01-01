@@ -815,7 +815,6 @@ export class Game {
     this.menu.setHidden(true);
     this.menuAudio.startRace();
     document.getElementById('hud')?.classList.remove('menu-open');
-    this.ensureRaceWorld();
     this.restoreRaceRender();
     this.audio.setPaused(false);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
@@ -840,6 +839,10 @@ export class Game {
     const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     try {
       this.setRaceLoading('Menyiapkan balapan', `Memuat lintasan ${mapName}…`, 10, task);
+      await nextFrame();
+      this.setRaceLoading('Menyiapkan balapan', 'Menyusun lintasan & lawan…', 25, task);
+      await nextFrame();
+      this.ensureRaceWorld();
       if (!this.mapVisual || this.mapVisual.id !== this.mapId) {
         this.mapLoadError = '';
         await Promise.race([this.mapVisualTask, new Promise<void>((resolve) => setTimeout(resolve, 20000))]);
@@ -926,6 +929,11 @@ export class Game {
     this.home = false;
     this.menu.setHidden(true);
     this.menuAudio.startRace();
+    const task = ++this.loadingOverlayTask;
+    this.raceReady = false;
+    this.setRaceLoading('Menyiapkan 1 VS 1', 'Menyusun lintasan & mobil…', 40, task);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     this.ensureRaceWorld();
     document.getElementById('hud')?.classList.add('menu-open');
     document.getElementById('hud')?.classList.add('versus-on');
@@ -954,7 +962,14 @@ export class Game {
     void this.loadRacerGlb(p2, car2);
     for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
     this.restartRace();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (task === this.loadingOverlayTask) {
+      this.hideRaceLoading();
+      this.raceReady = true;
+    }
     this.lastTime = performance.now();
+    this.accumulator = 0;
     this.maximizeCameraRig();
   }
 
