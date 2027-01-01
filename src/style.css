@@ -760,6 +760,38 @@ kbd {
   color: var(--muted);
 }
 
+/* --- high-speed feel (medium/low fallback; high uses the composer shader pass) --- */
+#speed-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at center, transparent 34%, rgba(8, 12, 28, calc(var(--speed, 0) * 0.42)) 72%, rgba(3, 5, 14, calc(var(--speed, 0) * 0.82)) 100%),
+    radial-gradient(ellipse at center, transparent 54%, rgba(120, 190, 255, calc(var(--speed, 0) * 0.24)) 88%, rgba(160, 220, 255, calc(var(--speed, 0) * 0.4)) 100%);
+}
+
+#speed-fx::before {
+  content: '';
+  position: absolute;
+  inset: -14%;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0) 0deg 2.6deg, rgba(200, 235, 255, 0.5) 2.6deg 2.9deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 42%, #000 88%);
+  mask-image: radial-gradient(ellipse at center, transparent 42%, #000 88%);
+  opacity: calc(var(--speed, 0) * 0.6);
+  animation: speed-streaks 0.22s linear infinite;
+}
+
+@keyframes speed-streaks {
+  from {
+    transform: rotate(0deg) scale(1.02);
+  }
+  to {
+    transform: rotate(2.9deg) scale(1.09);
+  }
+}
+
 /* --- nitro feedback --- */
 #nitro-fx {
   position: absolute;
