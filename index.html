@@ -8,21 +8,83 @@
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #05060e; color: #f5f5f5; font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif; }
       body:not(.app-ready) > *:not(#boot-loading) { display: none !important; }
-      #boot-loading { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(ellipse at 50% 45%, #14162a 0%, #05060e 70%); color: #f5f5f5; }
-      #boot-loading .boot-title { font-size: 34px; font-weight: 800; letter-spacing: 0.28em; text-transform: uppercase; }
+      #boot-loading { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; background: #0a0a0c; color: #f5f5f5; will-change: opacity, transform; }
+      #boot-loading.boot-exit { opacity: 0; transform: scale(1.06); transition: opacity 0.42s ease, transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); pointer-events: none; }
+      #boot-loading .boot-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, rgba(255, 90, 31, 0.09) 0%, rgba(10, 10, 12, 0) 52%), radial-gradient(ellipse at 50% 50%, rgba(10, 10, 12, 0) 38%, rgba(0, 0, 0, 0.88) 100%); }
+      #boot-loading .boot-grid { position: absolute; inset: -25%; pointer-events: none; opacity: 0.04; background-image: repeating-linear-gradient(45deg, #f5f5f5 0 1px, transparent 1px 44px), repeating-linear-gradient(-45deg, #f5f5f5 0 1px, transparent 1px 44px); -webkit-mask-image: radial-gradient(ellipse at 50% 50%, #000 20%, transparent 72%); mask-image: radial-gradient(ellipse at 50% 50%, #000 20%, transparent 72%); }
+      #boot-loading .boot-streak { position: absolute; left: 0; width: 36vw; height: 2px; pointer-events: none; opacity: 0; background: linear-gradient(90deg, transparent, rgba(255, 90, 31, 0.55) 45%, rgba(245, 245, 245, 0.4) 65%, transparent); animation: boot-streak 7.5s linear infinite; will-change: transform, opacity; }
+      #boot-loading .boot-streak.s1 { top: 22%; animation-delay: 0s; }
+      #boot-loading .boot-streak.s2 { top: 58%; width: 26vw; height: 1px; animation-duration: 9.5s; animation-delay: -3.2s; }
+      #boot-loading .boot-streak.s3 { top: 78%; width: 44vw; animation-duration: 11s; animation-delay: -6.4s; }
+      @keyframes boot-streak {
+        0% { transform: translateX(-45vw); opacity: 0; }
+        12% { opacity: 0.75; }
+        82% { opacity: 0.55; }
+        100% { transform: translateX(135vw); opacity: 0; }
+      }
+      #boot-loading .boot-core { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 0 16px; text-align: center; }
+      #boot-loading .boot-title { font-size: 38px; font-weight: 900; font-style: italic; letter-spacing: 0.24em; text-transform: uppercase; animation: boot-glow 2.4s ease-in-out infinite; }
       #boot-loading .boot-title span { color: #ff5a1f; }
-      #boot-loading .boot-sub { font-size: 12px; letter-spacing: 0.24em; text-transform: uppercase; color: #9a9aa2; }
-      #boot-loading .boot-bar { width: 240px; height: 3px; margin-top: 6px; overflow: hidden; background: rgba(245, 245, 245, 0.14); }
-      #boot-loading .boot-bar-fill { display: block; width: 0%; height: 100%; background: linear-gradient(90deg, #ff5a1f, #ffb347); transition: width 0.12s linear; }
-      #boot-loading .boot-pct { font-size: 12px; letter-spacing: 0.18em; color: #ff5a1f; font-variant-numeric: tabular-nums; }
+      @keyframes boot-glow {
+        0%, 100% { text-shadow: 0 0 12px rgba(255, 90, 31, 0.22), 0 0 26px rgba(255, 90, 31, 0.08); }
+        50% { text-shadow: 0 0 20px rgba(255, 90, 31, 0.5), 0 0 44px rgba(255, 90, 31, 0.22); }
+      }
+      #boot-loading .boot-rpm { display: flex; align-items: flex-end; gap: 4px; margin-top: 4px; }
+      #boot-loading .boot-seg { display: block; width: 13px; height: 17px; transform: skewX(-18deg); background: rgba(245, 245, 245, 0.09); transition: background 0.12s linear, box-shadow 0.12s linear; }
+      #boot-loading .boot-seg.lit { background: #ff5a1f; box-shadow: 0 0 10px rgba(255, 90, 31, 0.55); }
+      #boot-loading .boot-seg.hot.lit { background: #e6192e; box-shadow: 0 0 10px rgba(230, 25, 46, 0.6); }
+      #boot-loading .boot-sub { min-height: 14px; font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: #f5f5f5; }
+      #boot-loading .boot-sub.boot-ready { color: #ff5a1f; }
+      #boot-loading .boot-hud { position: absolute; z-index: 2; font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace; text-transform: uppercase; pointer-events: none; }
+      #boot-loading .boot-hud-tl { top: 22px; left: 24px; display: flex; align-items: center; gap: 8px; padding: 6px 11px; border: 1px solid rgba(245, 245, 245, 0.16); font-size: 10px; letter-spacing: 0.2em; color: rgba(245, 245, 245, 0.82); background: rgba(10, 10, 12, 0.55); }
+      #boot-loading .boot-hud-tl .boot-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: #ff5a1f; box-shadow: 0 0 8px rgba(255, 90, 31, 0.8); animation: boot-blink 1.2s ease-in-out infinite; }
+      @keyframes boot-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+      #boot-loading .boot-hud-bl { bottom: 22px; left: 24px; display: flex; flex-direction: column; gap: 5px; font-size: 10px; letter-spacing: 0.16em; color: rgba(245, 245, 245, 0.5); }
+      #boot-loading .boot-hud-bl li { list-style: none; display: flex; gap: 8px; }
+      #boot-loading .boot-hud-bl li b { font-weight: 700; color: rgba(245, 245, 245, 0.32); }
+      #boot-loading .boot-hud-bl li.ok { color: rgba(245, 245, 245, 0.86); }
+      #boot-loading .boot-hud-bl li.ok b { color: #ff5a1f; }
+      #boot-loading .boot-hud-br { position: absolute; right: 22px; bottom: 12px; display: flex; align-items: flex-end; gap: 6px; font-family: 'Arial Narrow', 'Roboto Condensed', 'Franklin Gothic Medium', Impact, sans-serif; font-style: italic; font-weight: 900; line-height: 0.85; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #f5f5f5; transform: skewX(-6deg); }
+      #boot-loading .boot-hud-br .boot-pct-num { font-size: 92px; }
+      #boot-loading .boot-hud-br .boot-pct-sign { font-size: 34px; color: #ff5a1f; padding-bottom: 8px; }
+      #boot-loading .boot-hud-br .boot-pct-tag { position: absolute; top: -14px; right: 0; font-family: ui-monospace, Consolas, monospace; font-style: normal; font-weight: 600; font-size: 9px; letter-spacing: 0.24em; color: rgba(245, 245, 245, 0.42); }
+      @media (max-width: 640px) {
+        #boot-loading .boot-hud-br .boot-pct-num { font-size: 58px; }
+        #boot-loading .boot-hud-br .boot-pct-sign { font-size: 22px; }
+        #boot-loading .boot-title { font-size: 28px; }
+        #boot-loading .boot-seg { width: 9px; height: 13px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-loading .boot-streak, #boot-loading .boot-title, #boot-loading .boot-hud-tl .boot-dot { animation: none; }
+      }
     </style>
   </head>
   <body>
     <div id="boot-loading" role="status" aria-live="polite">
-      <div class="boot-title">NEON<span>APEX</span></div>
-      <div class="boot-sub" id="boot-sub">Menyiapkan…</div>
-      <div class="boot-bar"><i class="boot-bar-fill" id="boot-bar-fill"></i></div>
-      <div class="boot-pct" id="boot-pct">0%</div>
+      <div class="boot-vignette"></div>
+      <div class="boot-grid"></div>
+      <i class="boot-streak s1"></i><i class="boot-streak s2"></i><i class="boot-streak s3"></i>
+
+      <div class="boot-hud boot-hud-tl"><i class="boot-dot"></i><span>BUILD // ENGINE INIT</span></div>
+
+      <div class="boot-core">
+        <div class="boot-title">NEON<span>APEX</span></div>
+        <div class="boot-rpm" id="boot-segs" aria-hidden="true">
+          <i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg"></i><i class="boot-seg hot"></i><i class="boot-seg hot"></i>
+        </div>
+        <div class="boot-sub" id="boot-sub">Menyiapkan…</div>
+      </div>
+
+      <ul class="boot-hud boot-hud-bl" id="boot-sys">
+        <li data-sys="engine"><span>ENGINE</span><b>[..]</b></li>
+        <li data-sys="shaders"><span>SHADERS</span><b>[..]</b></li>
+        <li data-sys="vehicle"><span>VEHICLE</span><b>[..]</b></li>
+      </ul>
+
+      <div class="boot-hud boot-hud-br">
+        <span class="boot-pct-tag">SYNC</span>
+        <span class="boot-pct-num" id="boot-pct">0</span><span class="boot-pct-sign">%</span>
+      </div>
     </div>
 
     <canvas id="game"></canvas>

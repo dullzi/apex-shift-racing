@@ -9,19 +9,34 @@ async function boot() {
   const canvas = document.getElementById('game') as HTMLCanvasElement | null;
   if (!canvas) throw new Error('Canvas #game tidak ditemukan');
 
+  const bootEl = document.getElementById('boot-loading');
   const pctEl = document.getElementById('boot-pct');
-  const barEl = document.getElementById('boot-bar-fill');
   const subEl = document.getElementById('boot-sub');
+  const segEls = Array.from(document.querySelectorAll<HTMLElement>('#boot-segs .boot-seg'));
+  const sysEls = new Map<string, HTMLElement>();
+  document.querySelectorAll<HTMLElement>('#boot-sys li').forEach((li) => sysEls.set(li.dataset.sys ?? '', li));
+  const setSys = (key: string, ok: boolean) => {
+    const li = sysEls.get(key);
+    if (!li || li.classList.contains('ok') === ok) return;
+    li.classList.toggle('ok', ok);
+    const tag = li.querySelector('b');
+    if (tag) tag.textContent = ok ? '[OK]' : '[..]';
+  };
   const renderBoot = (fraction: number, label?: string) => {
-    const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
-    if (pctEl) pctEl.textContent = `${pct}%`;
-    if (barEl) barEl.style.width = `${pct}%`;
+    const ratio = Math.max(0, Math.min(1, fraction));
+    const pct = Math.round(ratio * 100);
+    if (pctEl) pctEl.textContent = `${pct}`;
+    const lit = Math.round(ratio * segEls.length);
+    for (let i = 0; i < segEls.length; i++) segEls[i].classList.toggle('lit', i < lit);
     if (subEl && label) subEl.textContent = `Memuat ${label}…`;
+    setSys('shaders', pct >= 35);
+    setSys('vehicle', pct >= 70);
   };
   const unsubscribe = subscribeAssetProgress((snap) => renderBoot(snap.fraction, snap.label));
   renderBoot(0, 'aset');
 
   await RAPIER.init();
+  setSys('engine', true);
   const game = new Game(canvas);
   (window as unknown as { __neonApex?: Game }).__neonApex = game;
 
@@ -31,12 +46,20 @@ async function boot() {
   ]);
   await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 15000))]);
   // Every awaited asset has settled: land on a real 100% before entering the menu.
-  renderBoot(1, 'selesai');
+  renderBoot(1);
   unsubscribe();
-  await new Promise((resolve) => setTimeout(resolve, 220));
+  setSys('shaders', true);
+  setSys('vehicle', true);
+  if (subEl) {
+    subEl.textContent = 'READY TO RACE';
+    subEl.classList.add('boot-ready');
+  }
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  bootEl?.classList.add('boot-exit');
   game.start();
   document.body.classList.add('app-ready');
-  document.getElementById('boot-loading')?.remove();
+  await new Promise((resolve) => setTimeout(resolve, 480));
+  bootEl?.remove();
 }
 
 boot().catch((err) => {
