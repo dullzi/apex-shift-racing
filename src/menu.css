@@ -1243,6 +1243,12 @@
   z-index: 2;
 }
 
+#vs-sound {
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+}
+
 .vs-badge {
   padding: 4px 14px;
   background: var(--accent);

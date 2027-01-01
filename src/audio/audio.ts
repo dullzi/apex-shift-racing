@@ -11,9 +11,26 @@ export interface AudioFrame {
   impact: number;
 }
 
+interface CarChannel {
+  panner: StereoPannerNode;
+  engineGain: GainNode;
+  engineOsc1: OscillatorNode;
+  engineOsc2: OscillatorNode;
+  engineFilter: BiquadFilterNode;
+  nitroWhine: OscillatorNode;
+  nitroWhineGain: GainNode;
+  hissGain: GainNode;
+  screechGain: GainNode;
+  screechFilter: BiquadFilterNode;
+  nitroWasActive: boolean;
+}
+
 /**
  * Fully synthesized Web Audio layer: engine, nitro whoosh/hiss, tyre screech,
  * collision thumps, race chimes and a quiet synth pad. No audio assets.
+ *
+ * Two car channels share one graph so split-screen 1 vs 1 pans P1 left and
+ * P2 right while solo keeps the single centre channel.
  */
 export class AudioEngine {
   readonly ctx: AudioContext | null = null;
@@ -23,20 +40,12 @@ export class AudioEngine {
 
   private master: GainNode | null = null;
   private padGain: GainNode | null = null;
-  private engineGain: GainNode | null = null;
-  private engineOsc1: OscillatorNode | null = null;
-  private engineOsc2: OscillatorNode | null = null;
-  private engineFilter: BiquadFilterNode | null = null;
-  private nitroWhine: OscillatorNode | null = null;
-  private nitroWhineGain: GainNode | null = null;
-  private hissGain: GainNode | null = null;
-  private screechGain: GainNode | null = null;
-  private screechFilter: BiquadFilterNode | null = null;
+  private car1: CarChannel | null = null;
+  private car2: CarChannel | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private unlocked = false;
   private paused = false;
-  private nitroWasActive = false;
   private lastCount = -1;
   private lastPhase: AudioFrame['phase'] | null = null;
 
@@ -71,74 +80,8 @@ export class AudioEngine {
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     this.noiseBuffer = buf;
 
-    // --- Engine: two detuned saws through a low-pass that follows load ---
-    const engineGain = ctx.createGain();
-    engineGain.gain.value = 0.0001;
-    const engineFilter = ctx.createBiquadFilter();
-    engineFilter.type = 'lowpass';
-    engineFilter.frequency.value = 380;
-    engineFilter.Q.value = 1.2;
-    const osc1 = ctx.createOscillator();
-    osc1.type = 'sawtooth';
-    osc1.frequency.value = 52;
-    const osc2 = ctx.createOscillator();
-    osc2.type = 'square';
-    osc2.frequency.value = 26;
-    const osc2Gain = ctx.createGain();
-    osc2Gain.gain.value = 0.45;
-    osc1.connect(engineFilter);
-    osc2.connect(osc2Gain).connect(engineFilter);
-    engineFilter.connect(engineGain).connect(master);
-    osc1.start();
-    osc2.start();
-    this.engineGain = engineGain;
-    this.engineFilter = engineFilter;
-    this.engineOsc1 = osc1;
-    this.engineOsc2 = osc2;
-
-    // Nitro whine: bright gust above the engine tone.
-    const whine = ctx.createOscillator();
-    whine.type = 'sawtooth';
-    whine.frequency.value = 880;
-    const whineGain = ctx.createGain();
-    whineGain.gain.value = 0.0001;
-    const whineFilter = ctx.createBiquadFilter();
-    whineFilter.type = 'bandpass';
-    whineFilter.frequency.value = 1800;
-    whineFilter.Q.value = 2.5;
-    whine.connect(whineFilter).connect(whineGain).connect(master);
-    whine.start();
-    this.nitroWhine = whine;
-    this.nitroWhineGain = whineGain;
-
-    // Nitro hiss: broadband noise through a high band-pass.
-    const hiss = ctx.createBufferSource();
-    hiss.buffer = buf;
-    hiss.loop = true;
-    const hissFilter = ctx.createBiquadFilter();
-    hissFilter.type = 'bandpass';
-    hissFilter.frequency.value = 3200;
-    hissFilter.Q.value = 0.7;
-    const hissGain = ctx.createGain();
-    hissGain.gain.value = 0.0001;
-    hiss.connect(hissFilter).connect(hissGain).connect(master);
-    hiss.start();
-    this.hissGain = hissGain;
-
-    // Tyre screech: narrow noise band that opens up while sliding.
-    const screech = ctx.createBufferSource();
-    screech.buffer = buf;
-    screech.loop = true;
-    const screechFilter = ctx.createBiquadFilter();
-    screechFilter.type = 'bandpass';
-    screechFilter.frequency.value = 1750;
-    screechFilter.Q.value = 9;
-    const screechGain = ctx.createGain();
-    screechGain.gain.value = 0.0001;
-    screech.connect(screechFilter).connect(screechGain).connect(master);
-    screech.start();
-    this.screechFilter = screechFilter;
-    this.screechGain = screechGain;
+    this.car1 = this.createCarChannel(ctx, master, buf, 0);
+    this.car2 = this.createCarChannel(ctx, master, buf, 0);
 
     // --- Subtle synthwave pad (very low level) ---
     const padGain = ctx.createGain();
@@ -165,6 +108,125 @@ export class AudioEngine {
     this.padGain = padGain;
   }
 
+  private createCarChannel(ctx: AudioContext, master: GainNode, buf: AudioBuffer, pan: number): CarChannel {
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(master);
+
+    // --- Engine: two detuned saws through a low-pass that follows load ---
+    const engineGain = ctx.createGain();
+    engineGain.gain.value = 0.0001;
+    const engineFilter = ctx.createBiquadFilter();
+    engineFilter.type = 'lowpass';
+    engineFilter.frequency.value = 380;
+    engineFilter.Q.value = 1.2;
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.value = 52;
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'square';
+    osc2.frequency.value = 26;
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.45;
+    osc1.connect(engineFilter);
+    osc2.connect(osc2Gain).connect(engineFilter);
+    engineFilter.connect(engineGain).connect(panner);
+    osc1.start();
+    osc2.start();
+
+    // Nitro whine: bright gust above the engine tone.
+    const whine = ctx.createOscillator();
+    whine.type = 'sawtooth';
+    whine.frequency.value = 880;
+    const whineGain = ctx.createGain();
+    whineGain.gain.value = 0.0001;
+    const whineFilter = ctx.createBiquadFilter();
+    whineFilter.type = 'bandpass';
+    whineFilter.frequency.value = 1800;
+    whineFilter.Q.value = 2.5;
+    whine.connect(whineFilter).connect(whineGain).connect(panner);
+    whine.start();
+
+    // Nitro hiss: broadband noise through a high band-pass.
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = buf;
+    hiss.loop = true;
+    const hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = 'bandpass';
+    hissFilter.frequency.value = 3200;
+    hissFilter.Q.value = 0.7;
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0.0001;
+    hiss.connect(hissFilter).connect(hissGain).connect(panner);
+    hiss.start();
+
+    // Tyre screech: narrow noise band that opens up while sliding.
+    const screech = ctx.createBufferSource();
+    screech.buffer = buf;
+    screech.loop = true;
+    const screechFilter = ctx.createBiquadFilter();
+    screechFilter.type = 'bandpass';
+    screechFilter.frequency.value = 1750;
+    screechFilter.Q.value = 9;
+    const screechGain = ctx.createGain();
+    screechGain.gain.value = 0.0001;
+    screech.connect(screechFilter).connect(screechGain).connect(panner);
+    screech.start();
+
+    return {
+      panner,
+      engineGain,
+      engineOsc1: osc1,
+      engineOsc2: osc2,
+      engineFilter,
+      nitroWhine: whine,
+      nitroWhineGain: whineGain,
+      hissGain,
+      screechGain,
+      screechFilter,
+      nitroWasActive: false,
+    };
+  }
+
+  private updateCarChannel(ch: CarChannel, frame: AudioFrame, active: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const { telemetry: tel } = frame;
+
+    // --- Engine tone follows revs, throttle and boost ---
+    const rpm01 = Math.max(0, Math.min(1, (tel.rpm - 0.14) / 0.86));
+    const speed01 = Math.min(1, Math.abs(tel.signedSpeed) / 75);
+    const boost = tel.nitroActive ? 1 : 0;
+    const baseFreq = 46 + rpm01 * 165 + speed01 * 22 + boost * 26;
+    ch.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.035);
+    ch.engineOsc2.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.035);
+    const cutoff = 280 + rpm01 * 1250 + frame.throttle * 620 + boost * 900;
+    ch.engineFilter.frequency.setTargetAtTime(cutoff, t, 0.05);
+    const engineLevel = active ? 0.035 + rpm01 * 0.045 + frame.throttle * 0.05 + boost * 0.025 : 0;
+    ch.engineGain.gain.setTargetAtTime(Math.max(0.0001, engineLevel), t, 0.06);
+
+    ch.nitroWhine.frequency.setTargetAtTime(760 + speed01 * 520 + rpm01 * 160, t, 0.08);
+    ch.nitroWhineGain.gain.setTargetAtTime(active && boost ? 0.022 : 0.0001, t, 0.08);
+    ch.hissGain.gain.setTargetAtTime(active && boost ? 0.075 : 0.0001, t, 0.07);
+
+    // --- Tyre screech while sliding or handbraking at speed ---
+    const sliding = tel.sliding || frame.handbrake;
+    const screechLevel = active && sliding && speed01 > 0.06
+      ? Math.min(0.14, 0.035 + Math.min(1, Math.abs(tel.slipAngle)) * 0.08 + (frame.handbrake ? 0.04 : 0))
+      : 0;
+    ch.screechGain.gain.setTargetAtTime(Math.max(0.0001, screechLevel), t, 0.07);
+    ch.screechFilter.frequency.setTargetAtTime(1500 + Math.min(1, Math.abs(tel.slipAngle)) * 600 + speed01 * 400, t, 0.1);
+
+    // --- Nitro ignition whoosh on the rising edge ---
+    if (tel.nitroActive && !ch.nitroWasActive && active) {
+      this.playWhoosh();
+    }
+    ch.nitroWasActive = tel.nitroActive;
+
+    // --- Collision / wall thump ---
+    if (frame.impact > 0.05 && active) this.playThump(frame.impact);
+  }
+
   private applyMaster() {
     if (!this.ctx || !this.master) return;
     const target = this.unlocked && !this.muted && !this.paused ? 0.85 : 0;
@@ -183,54 +245,40 @@ export class AudioEngine {
     this.applyMaster();
   }
 
-  /** Clear transient state so a restart/countdown starts silent. */
-  resetEvents() {
-    this.nitroWasActive = false;
-    this.lastCount = -1;
-    this.lastPhase = null;
-    if (this.ctx && this.nitroWhineGain && this.hissGain) {
-      const t = this.ctx.currentTime;
-      this.nitroWhineGain.gain.setTargetAtTime(0.0001, t, 0.03);
-      this.hissGain.gain.setTargetAtTime(0.0001, t, 0.03);
-    }
+  /** Split-screen balance: P1 panned left, P2 right; off restores centre and silences P2. */
+  setVersus(enabled: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.car1?.panner.pan.setTargetAtTime(enabled ? -0.45 : 0, t, 0.05);
+    this.car2?.panner.pan.setTargetAtTime(enabled ? 0.45 : 0, t, 0.05);
+    if (!enabled) this.silenceChannel(this.car2);
   }
 
-  /** One continuous update per rendered frame. */
-  update(frame: AudioFrame) {
-    if (!this.ctx || !this.master) return;
+  private silenceChannel(ch: CarChannel | null) {
+    if (!this.ctx || !ch) return;
     const t = this.ctx.currentTime;
-    const { telemetry: tel } = frame;
+    ch.nitroWasActive = false;
+    ch.engineGain.gain.setTargetAtTime(0.0001, t, 0.03);
+    ch.nitroWhineGain.gain.setTargetAtTime(0.0001, t, 0.03);
+    ch.hissGain.gain.setTargetAtTime(0.0001, t, 0.03);
+    ch.screechGain.gain.setTargetAtTime(0.0001, t, 0.03);
+  }
+
+  /** Clear transient state so a restart/countdown starts silent. */
+  resetEvents() {
+    this.lastCount = -1;
+    this.lastPhase = null;
+    this.silenceChannel(this.car1);
+    this.silenceChannel(this.car2);
+  }
+
+  /** One continuous update per rendered frame for the primary (P1) car, plus race chimes and pad. */
+  update(frame: AudioFrame) {
+    if (!this.ctx || !this.master || !this.car1) return;
+    const t = this.ctx.currentTime;
     const active = !frame.paused && !this.muted;
 
-    // --- Engine tone follows revs, throttle and boost ---
-    const rpm01 = Math.max(0, Math.min(1, (tel.rpm - 0.14) / 0.86));
-    const speed01 = Math.min(1, Math.abs(tel.signedSpeed) / 75);
-    const boost = tel.nitroActive ? 1 : 0;
-    const baseFreq = 46 + rpm01 * 165 + speed01 * 22 + boost * 26;
-    this.engineOsc1?.frequency.setTargetAtTime(baseFreq, t, 0.035);
-    this.engineOsc2?.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.035);
-    const cutoff = 280 + rpm01 * 1250 + frame.throttle * 620 + boost * 900;
-    this.engineFilter?.frequency.setTargetAtTime(cutoff, t, 0.05);
-    const engineLevel = active ? 0.035 + rpm01 * 0.045 + frame.throttle * 0.05 + boost * 0.025 : 0;
-    this.engineGain?.gain.setTargetAtTime(Math.max(0.0001, engineLevel), t, 0.06);
-
-    this.nitroWhine?.frequency.setTargetAtTime(760 + speed01 * 520 + rpm01 * 160, t, 0.08);
-    this.nitroWhineGain?.gain.setTargetAtTime(active && boost ? 0.022 : 0.0001, t, 0.08);
-    this.hissGain?.gain.setTargetAtTime(active && boost ? 0.075 : 0.0001, t, 0.07);
-
-    // --- Tyre screech while sliding or handbraking at speed ---
-    const sliding = tel.sliding || frame.handbrake;
-    const screechLevel = active && sliding && speed01 > 0.06
-      ? Math.min(0.14, 0.035 + Math.min(1, Math.abs(tel.slipAngle)) * 0.08 + (frame.handbrake ? 0.04 : 0))
-      : 0;
-    this.screechGain?.gain.setTargetAtTime(Math.max(0.0001, screechLevel), t, 0.07);
-    this.screechFilter?.frequency.setTargetAtTime(1500 + Math.min(1, Math.abs(tel.slipAngle)) * 600 + speed01 * 400, t, 0.1);
-
-    // --- Nitro ignition whoosh on the rising edge ---
-    if (tel.nitroActive && !this.nitroWasActive && active) {
-      this.playWhoosh();
-    }
-    this.nitroWasActive = tel.nitroActive;
+    this.updateCarChannel(this.car1, frame, active);
 
     // --- Countdown beeps and GO ---
     if (frame.phase === 'countdown') {
@@ -244,12 +292,16 @@ export class AudioEngine {
     }
     this.lastPhase = frame.phase;
 
-    // --- Collision / wall thump ---
-    if (frame.impact > 0.05 && active) this.playThump(frame.impact);
-
     // --- Pad swells gently once racing ---
     const padLevel = active ? (frame.phase === 'countdown' ? 0.018 : 0.03) : 0;
     this.padGain?.gain.setTargetAtTime(padLevel, t, 0.4);
+  }
+
+  /** Split-screen P2 car layer: engine, nitro, tyre and impact sounds only. */
+  updateSecondary(frame: AudioFrame) {
+    if (!this.ctx || !this.master || !this.car2) return;
+    const active = !frame.paused && !this.muted;
+    this.updateCarChannel(this.car2, frame, active);
   }
 
   // --- One-shot helpers ---------------------------------------------------

@@ -185,6 +185,7 @@ export class Game {
   private player2: Racer | null = null;
   private cameraRig2: CameraRig | null = null;
   private versusDone = false;
+  private p2LastSpeed = 0;
   private celebration: { t: number; duration: number; kind: 'solo-win' | 'solo-lose' | 'versus'; winner: Racer; versusWinner: 1 | 2; position: number } | null = null;
   private celebrationDone = false;
   private celebrationFx: CelebrationFx | null = null;
@@ -369,6 +370,10 @@ export class Game {
       },
       true,
     );
+    document.getElementById('vs-sound')?.addEventListener('click', () => {
+      this.audio.toggleMute();
+      this.hud.setMuted(this.audio.muted);
+    });
     document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
     document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
     document.getElementById('race-loading-retry')?.addEventListener('click', () => {
@@ -592,6 +597,7 @@ export class Game {
     if (!this.versus) return;
     this.versus = false;
     this.versusDone = false;
+    this.audio.setVersus(false);
     if (this.player2) {
       this.scene.remove(this.player2.visual.group);
       disposeCarMesh(this.player2.visual);
@@ -777,7 +783,9 @@ export class Game {
     document.getElementById('vs-p1-car')!.textContent = CAR_CONFIG_BY_ID[car1]?.name ?? car1;
     document.getElementById('vs-p2-car')!.textContent = CAR_CONFIG_BY_ID[car2]?.name ?? car2;
     this.restoreRaceRender();
+    this.audio.setVersus(true);
     this.audio.setPaused(false);
+    this.hud.setMuted(this.audio.muted);
     if (this.racers.length > 1) this.removeAiRacers();
     this.versus = true;
     this.versusDone = false;
@@ -888,6 +896,7 @@ export class Game {
     this.celebrationDone = false;
     this.hud.hideResults();
     this.versusDone = false;
+    this.p2LastSpeed = 0;
     document.getElementById('versus-result')?.classList.add('hidden');
     this.audio.resetEvents();
     for (let i = 0; i < this.racers.length; i++) {
@@ -1515,11 +1524,11 @@ ${parts[2]}   ${parts[3]}`;
           const cp = this.track.checkpoints[crossed];
           const vel = r.vehicle.body.linvel();
           const accepted = r.race.passCheckpoint(crossed, vel.x * cp.tangent.x + vel.z * cp.tangent.z);
-          if (accepted && r.isPlayer) {
+          if (accepted && (r.isPlayer || r === this.player2)) {
             if (r.race.finished) this.audio.finish();
             else if (crossed === 0) this.audio.lapComplete();
             else this.audio.checkpoint();
-            if (crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
+            if (r.isPlayer && crossed === 0 && r.race.bestLap != null) saveBestLap(this.mapId, r.race.bestLap);
           }
         }
       }
@@ -1842,6 +1851,26 @@ ${parts[2]}   ${parts[3]}`;
       phase: this.race.phase,
       impact,
     });
+    if (this.versus && this.player2) {
+      const p2 = this.player2;
+      const t2 = p2.vehicle.telemetry;
+      const p2Input = this.input.vehicleInput(2);
+      const p2Decel = dt > 1e-4 && !this.paused ? (this.p2LastSpeed - t2.signedSpeed) / dt : 0;
+      this.p2LastSpeed = t2.signedSpeed;
+      const p2Impact = !this.paused && p2.race.phase === 'racing' && !p2.braking && t2.signedSpeed > 4 && p2Decel > 10
+        ? Math.min(1, (p2Decel - 10) / 30)
+        : 0;
+      this.audio.updateSecondary({
+        telemetry: t2,
+        throttle: p2Input.throttle,
+        handbrake: p2Input.handbrake,
+        paused: this.paused,
+        countdown: p2.race.countdown,
+        countdownSeconds: p2.race.countdownSeconds,
+        phase: p2.race.phase,
+        impact: p2Impact,
+      });
+    }
     if (!this.versus && this.race.finished && !this.celebration && !this.celebrationDone) {
       const position = this.order.indexOf(0) + 1;
       this.startCelebration(position === 1 ? 'solo-win' : 'solo-lose', this.player, 1, position);
