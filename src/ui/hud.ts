@@ -53,7 +53,7 @@ function closingLabel(closing: number) {
   return 'Stabil';
 }
 
-class Minimap {
+export class Minimap {
   private ctx: CanvasRenderingContext2D;
   private bg: HTMLCanvasElement;
   private scale: number;
@@ -101,15 +101,15 @@ class Minimap {
       } else c.lineTo(x, y);
     }
     c.closePath();
-    c.strokeStyle = 'rgba(61, 242, 255, 0.24)';
+    c.strokeStyle = 'rgba(255, 90, 31, 0.26)';
     c.lineWidth = 14;
     c.stroke();
-    c.strokeStyle = 'rgba(214, 234, 255, 0.82)';
+    c.strokeStyle = 'rgba(245, 245, 245, 0.85)';
     c.lineWidth = 4.5;
     c.stroke();
 
     const st = track.start;
-    c.strokeStyle = '#ff3bd4';
+    c.strokeStyle = '#ff5a1f';
     c.lineWidth = 4;
     c.beginPath();
     c.moveTo(this.px(st.pos.x - st.right.x * 7), this.py(st.pos.z - st.right.z * 7));
@@ -158,7 +158,7 @@ class Minimap {
     ctx.lineTo(px - dx * len * 0.65 + nx * perp, py - dy * len * 0.65 + ny * perp);
     ctx.lineTo(px - dx * len * 0.65 - nx * perp, py - dy * len * 0.65 - ny * perp);
     ctx.closePath();
-    ctx.fillStyle = '#ffd54a';
+    ctx.fillStyle = '#ff5a1f';
     ctx.fill();
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
     ctx.lineWidth = 2;
@@ -209,6 +209,8 @@ export class Hud {
   private pauseHelp = el('pause-help');
   private pauseControls = el('pause-controls');
   private minimap: Minimap;
+  private mapP1: Minimap | null = null;
+  private mapP2: Minimap | null = null;
   private lookBackChip = el('hud-lookback');
   private rearRoot = el('rear-info');
   private rearKicker = el('rear-kicker');
@@ -234,11 +236,33 @@ export class Hud {
   constructor(track: TrackData) {
     const canvas = el('minimap') as HTMLCanvasElement;
     this.minimap = new Minimap(canvas, track);
+    this.setupVersusMaps(track);
   }
 
   setTrack(track: TrackData) {
     const canvas = el('minimap') as HTMLCanvasElement;
     this.minimap = new Minimap(canvas, track);
+    this.setupVersusMaps(track);
+  }
+
+  private setupVersusMaps(track: TrackData) {
+    const c1 = document.getElementById('vs-map-p1') as HTMLCanvasElement | null;
+    const c2 = document.getElementById('vs-map-p2') as HTMLCanvasElement | null;
+    if (c1) this.mapP1 = new Minimap(c1, track);
+    if (c2) this.mapP2 = new Minimap(c2, track);
+  }
+
+  drawVersusMinimaps(
+    p1: { x: number; z: number; fx: number; fz: number },
+    p2: { x: number; z: number; fx: number; fz: number },
+  ) {
+    if (!this.mapP1 || !this.mapP2) return;
+    this.mapP1.draw(p1.x, p1.z, p1.fx, p1.fz, [
+      { x: p2.x, z: p2.z, color: 0xf5f5f5, isPlayer: false },
+    ]);
+    this.mapP2.draw(p2.x, p2.z, p2.fx, p2.fz, [
+      { x: p1.x, z: p1.z, color: 0xf5f5f5, isPlayer: false },
+    ]);
   }
 
   setPauseMeta(text: string) {

@@ -1675,6 +1675,9 @@ ${parts[2]}   ${parts[3]}`;
     set('vs-p1-gear', t1.gear === 0 ? 'R' : String(t1.gear));
     set('vs-p2-gear', t2.gear === 0 ? 'R' : String(t2.gear));
     set('vs-p1-lap', `${this.race.lap}/${this.race.totalLaps}`);
+    const p1Pos = this.player.distance >= p2.distance ? 1 : 2;
+    set('vs-p1-pos', String(p1Pos));
+    set('vs-p2-pos', String(p1Pos === 1 ? 2 : 1));
     set('vs-p2-lap', `${p2.race.lap}/${p2.race.totalLaps}`);
     set('vs-p1-time', fmt(this.race));
     set('vs-p2-time', fmt(p2.race));
@@ -1682,6 +1685,10 @@ ${parts[2]}   ${parts[3]}`;
     const n2 = document.getElementById('vs-p2-nitro');
     if (n1) n1.style.width = `${Math.round(Math.max(0, Math.min(1, t1.nitro)) * 100)}%`;
     if (n2) n2.style.width = `${Math.round(Math.max(0, Math.min(1, t2.nitro)) * 100)}%`;
+    this.hud.drawVersusMinimaps(
+      { x: this.player.renderPos.x, z: this.player.renderPos.z, fx: this.player.forward.x, fz: this.player.forward.z },
+      { x: p2.renderPos.x, z: p2.renderPos.z, fx: p2.forward.x, fz: p2.forward.z },
+    );
     const msg = document.getElementById('vs-msg');
     if (msg) {
       const m = this.race.centerMessage;

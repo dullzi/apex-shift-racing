@@ -1771,3 +1771,99 @@
   width: 320px;
   flex: none;
 }
+
+/* --- 1 vs 1 setup flow tags --- */
+.vs-turn-tag {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 12px;
+  background: var(--accent);
+  color: #0a0a0c;
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: skewX(-10deg);
+}
+
+.vs-turn-tag.p2 {
+  background: var(--paper);
+}
+
+.vs-turn-tag.hidden,
+.tracks-versus-line.hidden {
+  display: none;
+}
+
+.tracks-versus-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-family: var(--display);
+  font-size: 12px;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+
+.tracks-versus-line .tv-p1 {
+  color: var(--accent);
+}
+
+.tracks-versus-line i {
+  color: var(--dim);
+  font-style: normal;
+  font-size: 10px;
+}
+
+/* --- split-screen minimaps --- */
+.vs-map {
+  position: absolute;
+  top: 58px;
+  width: 150px;
+  height: 150px;
+  padding: 6px;
+  background: rgba(8, 8, 10, 0.78);
+  border: 1px solid rgba(245, 245, 245, 0.14);
+  border-top: 3px solid var(--accent);
+  backdrop-filter: blur(8px);
+}
+
+.vs-map-p1 {
+  left: 22px;
+}
+
+.vs-map-p2 {
+  right: 22px;
+  border-top-color: var(--paper);
+}
+
+.vs-map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vs-map-tag {
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  font-family: var(--display);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--dim);
+}
+
+@media (max-height: 760px) {
+  .vs-map {
+    width: 118px;
+    height: 118px;
+    top: 52px;
+  }
+}
