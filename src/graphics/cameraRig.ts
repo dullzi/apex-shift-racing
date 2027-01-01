@@ -35,6 +35,8 @@ export class CameraRig {
   private lookDir = new THREE.Vector3();
   private flatForward = new THREE.Vector3();
   private carPos = new THREE.Vector3();
+  private prevCarPos = new THREE.Vector3();
+  private hasPrevCarPos = false;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(62, aspect, 0.25, 3000);
@@ -87,8 +89,10 @@ export class CameraRig {
 
     const speed = Math.abs(vehicle.telemetry.signedSpeed);
     const nitro = vehicle.telemetry.nitroActive ? 1 : 0;
+    // Chase framing stays locked at every speed so the car never shrinks away
+    // at top speed or nitro; hood/cockpit keep their speed-based FOV kick.
     const baseFov = this.mode === 'chase' ? 62 : this.mode === 'hood' ? 70 : 74;
-    const targetFov = baseFov + Math.min(1, speed / 70) * 8 + nitro * 10;
+    const targetFov = this.mode === 'chase' ? baseFov : baseFov + Math.min(1, speed / 70) * 8 + nitro * 10;
     const fovLambda = nitro ? 4 : 2.5;
 
     const lookTarget = this.lookBack ? 1 : 0;
@@ -106,7 +110,7 @@ export class CameraRig {
       this.flatForward.normalize();
 
       this.camera.up.set(0, 1, 0);
-      const dist = 7.4 + Math.min(1, speed / 70) * 1.6;
+      const dist = 7.4;
       const height = 2.9;
       this.targetPos.copy(this.carPos).addScaledVector(this.flatForward, -dist);
       this.targetPos.y = this.carPos.y + height;
@@ -127,9 +131,22 @@ export class CameraRig {
         this.smoothedLook.copy(this.targetLook);
         this.smoothedFov = targetFov;
         this.initialized = true;
+        this.hasPrevCarPos = false;
       }
       const posLambda = 6.5 + b * 5;
       const lookLambda = 9 + b * 7;
+      // Carry the rig along with the car's frame displacement so smoothing only
+      // absorbs turns/acceleration and never lets the car pull away at speed.
+      if (this.hasPrevCarPos) {
+        this.smoothedPos.x += this.carPos.x - this.prevCarPos.x;
+        this.smoothedPos.y += this.carPos.y - this.prevCarPos.y;
+        this.smoothedPos.z += this.carPos.z - this.prevCarPos.z;
+        this.smoothedLook.x += this.carPos.x - this.prevCarPos.x;
+        this.smoothedLook.y += this.carPos.y - this.prevCarPos.y;
+        this.smoothedLook.z += this.carPos.z - this.prevCarPos.z;
+      }
+      this.prevCarPos.copy(this.carPos);
+      this.hasPrevCarPos = true;
       this.smoothedPos.lerp(this.targetPos, 1 - Math.exp(-posLambda * dt));
       this.smoothedLook.lerp(this.targetLook, 1 - Math.exp(-lookLambda * dt));
 
