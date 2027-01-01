@@ -1,4 +1,5 @@
 import type { VehicleInput } from '../vehicle/Vehicle';
+import type { Controls, SchemeName } from './controls';
 
 const BLOCK_DEFAULT = new Set([
   'ArrowUp',
@@ -13,10 +14,12 @@ const BLOCK_DEFAULT = new Set([
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  private controls: Controls;
 
-  constructor() {
+  constructor(controls: Controls) {
+    this.controls = controls;
     window.addEventListener('keydown', (e) => {
-      if (BLOCK_DEFAULT.has(e.code)) e.preventDefault();
+      if (BLOCK_DEFAULT.has(e.code) || this.controls.usesKey(e.code)) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.down.add(e.code);
     });
@@ -42,27 +45,26 @@ export class Input {
     this.pressed.clear();
   }
 
-  /** P1 = WASD + Left Shift + Space; P2 (split-screen) = Arrows + Right Shift + "/" or Numpad0. */
-  vehicleInput(player: 1 | 2 = 1): VehicleInput {
-    if (player === 2) {
-      const left = this.isDown('ArrowLeft');
-      const right = this.isDown('ArrowRight');
-      return {
-        throttle: this.isDown('ArrowUp') ? 1 : 0,
-        brake: this.isDown('ArrowDown') ? 1 : 0,
-        steer: (right ? 1 : 0) - (left ? 1 : 0),
-        handbrake: this.isDown('Slash', 'Numpad0'),
-        nitro: this.isDown('ShiftRight'),
-      };
-    }
-    const left = this.isDown('KeyA');
-    const right = this.isDown('KeyD');
+  /** Drop every held/pressed key, used after a rebind capture so menu hotkeys stay quiet. */
+  clear() {
+    this.down.clear();
+    this.pressed.clear();
+  }
+
+  /** Reads the vehicle input for a control scheme (default `solo`: arrows + Shift + Space). */
+  vehicleInput(scheme: SchemeName = 'solo'): VehicleInput {
+    return this.vehicleInputFor(this.controls.get(scheme));
+  }
+
+  vehicleInputFor(map: Record<string, string>): VehicleInput {
+    const left = this.isDown(map.left);
+    const right = this.isDown(map.right);
     return {
-      throttle: this.isDown('KeyW') ? 1 : 0,
-      brake: this.isDown('KeyS') ? 1 : 0,
+      throttle: this.isDown(map.throttle) ? 1 : 0,
+      brake: this.isDown(map.brake) ? 1 : 0,
       steer: (right ? 1 : 0) - (left ? 1 : 0),
-      handbrake: this.isDown('Space'),
-      nitro: this.isDown('ShiftLeft'),
+      handbrake: this.isDown(map.drift),
+      nitro: this.isDown(map.nitro),
     };
   }
 }
