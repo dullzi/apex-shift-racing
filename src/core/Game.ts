@@ -30,12 +30,14 @@ import {
   glbMapTheme,
   applyGlbRoadMetrics,
   getGlbRoadSurface,
+  registerGlbHazardMeshes,
   type GlbMapDef,
   type MapAtmosphere,
 } from '../world/glbMaps';
 import { loadGlbMap, preloadGlbMap, type LoadedGlbMap } from '../world/glbMapScene';
 import { computeGlbRoadMetrics } from '../world/glbRoad';
 import { SurfaceRegistry, SURFACES } from '../world/surfaces';
+import { HazardManager } from '../world/hazardPhysics';
 import { createCarMesh, disposeCarMesh, updateCarVisual, type CarVisual } from '../graphics/carMesh';
 import { BODY_ORIGIN_HEIGHT, type CarType } from '../graphics/carModels';
 import { CAR_CONFIGS, CAR_CONFIG_BY_ID, getCarVisual, isCarCached, preloadAllCars, releaseCarVisual, visualBox } from '../graphics/glbCars';
@@ -215,6 +217,8 @@ export class Game {
   private accumulator = 0;
   private lastTime = 0;
   private outOfBoundsTime = 0;
+  private hazards: HazardManager | null = null;
+  private hazardTime = 0;
 
   private fpsFrames = 0;
   private fpsTime = 0;
@@ -286,6 +290,8 @@ export class Game {
     this.surfaces = new SurfaceRegistry();
     this.track = buildTrackData(this.mapId);
     addTrackColliders(this.world, this.track, this.surfaces, getGlbRoadSurface(this.mapId));
+    this.hazards = new HazardManager(this.world, this.track.hazards, this.mapVisual);
+    this.hazardTime = 0;
     this.checkpoints = createCheckpoints(this.track);
     this.mapVisualTask = this.loadMapVisual();
 
@@ -1427,6 +1433,8 @@ export class Game {
     this.surfaces = new SurfaceRegistry();
     this.track = buildTrackData(def.id);
     addTrackColliders(this.world, this.track, this.surfaces, getGlbRoadSurface(def.id));
+    this.hazards = new HazardManager(this.world, this.track.hazards, this.mapVisual);
+    this.hazardTime = 0;
     this.applyMapAtmosphere(def.theme);
     this.checkpoints = createCheckpoints(this.track);
     this.hud.setTrack(this.track);
@@ -1460,10 +1468,16 @@ export class Game {
       this.showMapVisual(def, visual);
       this.menu?.setTrackLoading(def.id, false);
       if (this.screen === 'race') this.hud.setMapLoading(false);
-      if (visual.road && !getGlbRoadSurface(def.id)) {
+      const configHasHazards = this.track.hazards.length > 0;
+      const detectedHazards = configHasHazards ? 0 : registerGlbHazardMeshes(def.id, visual.hazards).length;
+      if (visual.road && (!getGlbRoadSurface(def.id) || detectedHazards > 0)) {
         // Measure the visible road so colliders match the GLB road/barriers, then rebuild
         // physics + racers against it (the map visual we just loaded is kept).
-        applyGlbRoadMetrics(def.id, visual.road, computeGlbRoadMetrics(visual.road, this.track));
+        if (!getGlbRoadSurface(def.id)) {
+          applyGlbRoadMetrics(def.id, visual.road, computeGlbRoadMetrics(visual.road, this.track));
+        } else {
+          this.track.hazards = [...this.track.hazards];
+        }
         if (this.mapId === def.id) {
           this.rebuildWorld(def);
           if (this.screen === 'race') this.restartRace();
@@ -1580,6 +1594,10 @@ ${parts[2]}   ${parts[3]}`;
     const subSteps = fastest > 70 ? 3 : fastest > 45 ? 2 : 1;
     const subDt = dt / subSteps;
     this.world.timestep = subDt;
+    this.hazardTime += dt;
+    if (this.hazards) {
+      for (const r of this.racers) this.hazards.applyZones(r.vehicle, this.hazardTime, dt);
+    }
     for (let k = 0; k < subSteps; k++) {
       for (let i = 0; i < this.racers.length; i++) {
         if (k > 0 && !fast[i]) continue;
@@ -1587,6 +1605,10 @@ ${parts[2]}   ${parts[3]}`;
       }
       this.world.step();
       this.clampRacersToGround();
+    }
+    if (this.hazards) {
+      this.hazards.updateRamps(this.racers, this.hazardTime);
+      this.hazards.syncVisuals();
     }
 
     for (let i = 0; i < this.racers.length; i++) {

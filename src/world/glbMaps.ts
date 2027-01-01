@@ -7,6 +7,7 @@ import {
   type TrackData,
   type TrackSample,
 } from './track';
+import { extractConfigHazards, hazardsFromGlbMeshes, type GlbHazardMesh, type TrackHazard } from './hazards';
 
 import alpineCfg from '../config/mapConfigs/alpine_track_config.json';
 import arcticCfg from '../config/mapConfigs/arctic_outpost_config.json';
@@ -339,6 +340,21 @@ export interface GlbRoadMetrics {
 
 const roadOverrides = new Map<string, GlbRoadMetrics>();
 const roadSurfaces = new Map<string, { positions: Float32Array; indices: Uint32Array }>();
+const glbHazards = new Map<string, TrackHazard[]>();
+const configHazards = new Map<string, TrackHazard[]>();
+
+/** Register hazard meshes detected in a loaded GLB (used for maps whose config has none). */
+export function registerGlbHazardMeshes(id: string, meshes: GlbHazardMesh[]): TrackHazard[] {
+  const list = hazardsFromGlbMeshes(meshes);
+  glbHazards.set(id, list);
+  const cached = trackCache.get(id);
+  if (cached) cached.hazards = [...(configHazards.get(id) ?? []), ...list];
+  return list;
+}
+
+export function getMapHazards(id: string): TrackHazard[] {
+  return [...(configHazards.get(id) ?? []), ...(glbHazards.get(id) ?? [])];
+}
 
 export function getGlbRoadMetrics(id: string): GlbRoadMetrics | undefined {
   return roadOverrides.get(id);
@@ -386,6 +402,8 @@ export function buildGlbTrackData(id: string): TrackData {
   if (!def) throw new Error(`Unknown GLB map: ${id}`);
   const cfg = normalizeConfig(def.config);
   if (cfg.points.length < 3) throw new Error(`Map ${id} has no usable centerline`);
+  const parsedHazards = extractConfigHazards(def.config, id);
+  configHazards.set(id, parsedHazards);
   const raw = cfg.points;
   const n0 = raw.length;
   const segCount = cfg.closed ? n0 : n0 - 1;
@@ -470,6 +488,7 @@ export function buildGlbTrackData(id: string): TrackData {
     barrierStep: 1.6,
     barrierOffsets: override?.barrierOffsets,
     roadY: override?.roadY,
+    hazards: [...parsedHazards, ...(glbHazards.get(id) ?? [])],
   };
 
   const lateral = Math.max(1.6, Math.min(2.6, halfWidth * 0.45));

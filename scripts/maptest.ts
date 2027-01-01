@@ -10,6 +10,7 @@ import { AiDriver, type AiStyle, type Difficulty } from '../src/ai/AiDriver';
 import { measureBrakeDecel } from '../src/ai/braking';
 import { computeRaceDistance, rubberBandFactor } from '../src/ai/standings';
 import { VEHICLE_CONFIG } from '../src/vehicle/config';
+import { HazardManager } from '../src/world/hazardPhysics';
 
 const DT = 1 / 60;
 const BASE_SIM_SECONDS = 300;
@@ -28,6 +29,7 @@ async function runMap(mapId: string, brake: number) {
   const surfaces = new SurfaceRegistry();
   const track = buildTrackData(mapId);
   addTrackColliders(world, track, surfaces);
+  const hazards = new HazardManager(world, track.hazards, null);
   const cps = createCheckpoints(track);
 
   const specs: Array<{ style: AiStyle; difficulty: Difficulty; seed: number; slot: number }> = [
@@ -69,8 +71,12 @@ async function runMap(mapId: string, brake: number) {
         inputs.push(r.ai.update(DT, others, rb));
       }
     }
+    const hazardTime = steps * DT;
+    for (let i = 0; i < racers.length; i++) hazards.applyZones(racers[i].vehicle, hazardTime, DT);
     for (let i = 0; i < racers.length; i++) racers[i].vehicle.step(DT, inputs[i]);
     world.step();
+    hazards.updateRamps(racers, hazardTime);
+    hazards.syncVisuals();
     for (let i = 0; i < racers.length; i++) {
       const r = racers[i];
       const after = r.vehicle.body.translation();
