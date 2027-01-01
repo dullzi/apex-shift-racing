@@ -475,8 +475,14 @@ export class Hud {
   }
 
   setMuted(muted: boolean) {
-    this.soundChip.textContent = muted ? 'Suara · Bisu' : 'Suara · On';
+    const label = muted ? 'Suara · Bisu' : 'Suara · On';
+    this.soundChip.textContent = label;
     this.soundChip.classList.toggle('muted', muted);
+    const versusChip = document.getElementById('vs-sound');
+    if (versusChip) {
+      versusChip.textContent = label;
+      versusChip.classList.toggle('muted', muted);
+    }
   }
 
   setGpu(name: string) {
