@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "simtest": "tsx scripts/simtest.ts",
     "tracktest": "tsx scripts/tracktest.ts",
-    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts && tsx scripts/nitrotest.ts && tsx scripts/landingtest.ts && tsx scripts/glbphysicstest.ts && tsx scripts/maptest.ts && tsx scripts/groundclamptest.ts && tsx scripts/hazardtest.ts && tsx scripts/regressiontest.ts && tsx scripts/resettest.ts && tsx scripts/jumptest.ts",
+    "test": "tsx scripts/simtest.ts && tsx scripts/tracktest.ts && tsx scripts/surfacetest.ts && tsx scripts/nitrotest.ts && tsx scripts/landingtest.ts && tsx scripts/glbphysicstest.ts && tsx scripts/maptest.ts && tsx scripts/groundclamptest.ts && tsx scripts/hazardtest.ts && tsx scripts/regressiontest.ts && tsx scripts/resettest.ts && tsx scripts/jumptest.ts && tsx scripts/checkpointtest.ts",
     "surfacetest": "tsx scripts/surfacetest.ts",
     "aitest": "tsx scripts/aitest.ts",
     "nitrotest": "tsx scripts/nitrotest.ts",
@@ -21,7 +21,8 @@
     "regressiontest": "tsx scripts/regressiontest.ts",
     "blackscreentest": "node scripts/blackscreentest.mjs",
     "resettest": "tsx scripts/resettest.ts",
-    "jumptest": "tsx scripts/jumptest.ts"
+    "jumptest": "tsx scripts/jumptest.ts",
+    "checkpointtest": "tsx scripts/checkpointtest.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
