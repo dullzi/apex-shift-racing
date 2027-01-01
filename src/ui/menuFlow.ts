@@ -406,6 +406,12 @@ export class MenuFlow {
     this.root.addEventListener('pointerover', (e) => {
       const card = (e.target as HTMLElement).closest<HTMLElement>('.track-card');
       if (card?.dataset.track) this.cb.onPreloadTrack?.(card.dataset.track);
+      const item = (e.target as HTMLElement).closest<HTMLElement>('.menu-item');
+      if (item && this.screenName === 'home') {
+        const buttons = Array.from(this.screens['home'].querySelectorAll<HTMLElement>('.menu-item'));
+        const idx = buttons.indexOf(item);
+        if (idx >= 0) this.selectHomeItem(idx);
+      }
     });
     this.root.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('#audio-indicator')) {
@@ -499,18 +505,23 @@ export class MenuFlow {
       }
       const visible = this.screenName;
       if (visible === 'home' || visible === 'goodbye') {
-        const buttons = Array.from(this.screens[visible].querySelectorAll<HTMLElement>('button'));
+        const buttons = visible === 'home'
+          ? Array.from(this.screens['home'].querySelectorAll<HTMLElement>('.menu-item'))
+          : Array.from(this.screens[visible].querySelectorAll<HTMLElement>('button'));
         if (!buttons.length) return;
-        let idx = buttons.findIndex((b) => b.classList.contains('kbd-focus'));
+        const activeClass = visible === 'home' ? 'selected' : 'kbd-focus';
+        let idx = buttons.findIndex((b) => b.classList.contains(activeClass));
         if (e.code === 'ArrowDown') {
           e.preventDefault();
           idx = (idx + 1 + buttons.length) % buttons.length;
-          buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
+          if (visible === 'home') this.selectHomeItem(idx);
+          else buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
           this.cb.onUiSound?.('tick');
         } else if (e.code === 'ArrowUp') {
           e.preventDefault();
           idx = (idx - 1 + buttons.length) % buttons.length;
-          buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
+          if (visible === 'home') this.selectHomeItem(idx);
+          else buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
           this.cb.onUiSound?.('tick');
         } else if (e.code === 'Enter') {
           e.preventDefault();
@@ -567,6 +578,11 @@ export class MenuFlow {
         }
       }
     });
+  }
+
+  private selectHomeItem(index: number) {
+    const buttons = Array.from(this.screens['home'].querySelectorAll<HTMLElement>('.menu-item'));
+    buttons.forEach((b, i) => b.classList.toggle('selected', i === index));
   }
 
   private focusCar(index: number, apply: boolean) {
