@@ -192,10 +192,273 @@ const WHEEL_ORDER: readonly (readonly [string, boolean])[] = [
   ['RB', false],
 ];
 
+const WHEEL_FIT_SCALE = 0.93;
+
+interface WheelPiece {
+  mesh: THREE.Mesh;
+  comp: number;
+  center: THREE.Vector3;
+  box: THREE.Box3;
+  d: number;
+}
+
+interface MeshComponents {
+  geo: THREE.BufferGeometry;
+  roots: Int32Array;
+  triCount: number;
+  toRoad: THREE.Matrix4;
+}
+
+function triVertex(geo: THREE.BufferGeometry, t: number, k: number): number {
+  const idx = geo.index;
+  return idx ? idx.getX(t * 3 + k) : t * 3 + k;
+}
+
+/** Connected vertex islands of a mesh, measured in road space, that look like whole wheels. */
+function analyseMeshComponents(
+  inv: THREE.Matrix4,
+  mesh: THREE.Mesh,
+  full: THREE.Box3,
+): { info: MeshComponents; pieces: WheelPiece[] } | null {
+  const geo = mesh.geometry as THREE.BufferGeometry | undefined;
+  const pos = geo?.attributes.position;
+  if (!geo || !pos) return null;
+  const n = pos.count;
+  const idx = geo.index;
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(n / 3);
+  if (triCount <= 0) return null;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (a: number) => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a: number, b: number) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[a] = b;
+  };
+  for (let t = 0; t < triCount; t++) {
+    const a = triVertex(geo, t, 0);
+    const b = triVertex(geo, t, 1);
+    const c = triVertex(geo, t, 2);
+    union(a, b);
+    union(b, c);
+  }
+  const roots = new Int32Array(n);
+  for (let i = 0; i < n; i++) roots[i] = find(i);
+  const toRoad = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
+  const v = new THREE.Vector3();
+  const boxes = new Map<number, THREE.Box3>();
+  for (let i = 0; i < n; i++) {
+    const r = roots[i];
+    let box = boxes.get(r);
+    if (!box) {
+      box = new THREE.Box3();
+      boxes.set(r, box);
+    }
+    v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(toRoad);
+    box.expandByPoint(v);
+  }
+  const fullSize = full.getSize(new THREE.Vector3());
+  const fullCenter = full.getCenter(new THREE.Vector3());
+  const pieces: WheelPiece[] = [];
+  for (const [comp, box] of boxes) {
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const d = Math.max(size.y, size.z);
+    if (d < 0.3 || d > 0.9) continue;
+    if (Math.abs(size.y - size.z) > 0.22 * d) continue;
+    if (size.x > 0.8 * d) continue;
+    if (center.y >= fullCenter.y) continue;
+    if (Math.abs(center.x) < 0.18 * fullSize.x || Math.abs(center.z) < 0.15 * fullSize.z) continue;
+    pieces.push({ mesh, comp, center, box, d });
+  }
+  // Only meshes that are mostly wheel islands qualify; this rejects stray body
+  // panels that merely have a round bump near a corner (e.g. brake ducts).
+  if (pieces.length < 3) return null;
+  return { info: { geo, roots, triCount, toRoad }, pieces };
+}
+
+/** Copy the triangles selected by `keep` into a fresh geometry. */
+function extractGeometry(
+  info: MeshComponents,
+  keep: (root: number) => boolean,
+  wheelCenter?: THREE.Vector3,
+): THREE.BufferGeometry | null {
+  const { geo, roots, triCount, toRoad } = info;
+  const hadGroups = geo.groups.length > 0;
+  const remap = new Map<number, number>();
+  const order: number[] = [];
+  const indices: number[] = [];
+  const groups: { start: number; count: number; mat: number }[] = [];
+  const materialIndexAt = (t: number) => {
+    if (!hadGroups) return 0;
+    const start = t * 3;
+    for (const g of geo.groups) {
+      if (start >= g.start && start < g.start + g.count) return g.materialIndex ?? 0;
+    }
+    return 0;
+  };
+  for (let t = 0; t < triCount; t++) {
+    const a = triVertex(geo, t, 0);
+    if (!keep(roots[a])) continue;
+    const mat = materialIndexAt(t);
+    for (let k = 0; k < 3; k++) {
+      const vi = triVertex(geo, t, k);
+      let ni = remap.get(vi);
+      if (ni === undefined) {
+        ni = order.length;
+        remap.set(vi, ni);
+        order.push(vi);
+      }
+      indices.push(ni);
+    }
+    const last = groups[groups.length - 1];
+    if (last && last.mat === mat) last.count += 3;
+    else groups.push({ start: indices.length - 3, count: 3, mat });
+  }
+  if (order.length === 0) return null;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const attr = geo.attributes[name] as THREE.BufferAttribute;
+    const itemSize = attr.itemSize;
+    const arr = new Float32Array(order.length * itemSize);
+    for (let i = 0; i < order.length; i++) {
+      for (let k = 0; k < itemSize; k++) arr[i * itemSize + k] = attr.getComponent(order[i], k);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, itemSize));
+  }
+  if (wheelCenter) {
+    const p = out.attributes.position as THREE.BufferAttribute;
+    const nrm = out.attributes.normal as THREE.BufferAttribute | undefined;
+    const nm = new THREE.Matrix3().getNormalMatrix(toRoad);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(toRoad).sub(wheelCenter).multiplyScalar(1 / WHEEL_FIT_SCALE);
+      p.setXYZ(i, v.x, v.y, v.z);
+      if (nrm) {
+        v.fromBufferAttribute(nrm, i).applyMatrix3(nm).normalize();
+        nrm.setXYZ(i, v.x, v.y, v.z);
+      }
+    }
+  }
+  out.setIndex(indices);
+  if (hadGroups) for (const g of groups) out.addGroup(g.start, g.count, g.mat);
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+/**
+ * Some models (F1 car, old rusty, stylized) merge all four wheels into shared meshes
+ * instead of separate wheel nodes. Split those meshes by connected vertex island and
+ * cluster the wheel-shaped islands into four corner pivots.
+ */
+function buildComponentPivots(road: THREE.Group, inv: THREE.Matrix4): void {
+  const full = visualBox(road, inv);
+  road.updateMatrixWorld(true);
+  const pieces: WheelPiece[] = [];
+  const meshInfo = new Map<THREE.Mesh, MeshComponents>();
+  road.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !isMeshVisible(mesh)) return;
+    const res = analyseMeshComponents(inv, mesh, full);
+    if (!res) return;
+    meshInfo.set(mesh, res.info);
+    pieces.push(...res.pieces);
+  });
+  if (pieces.length < 4) return;
+  const clusters: { anchor: WheelPiece; items: WheelPiece[] }[] = [];
+  for (const p of pieces.slice().sort((a, b) => b.d - a.d)) {
+    const hit = clusters.find(
+      (c) => Math.hypot(c.anchor.center.x - p.center.x, c.anchor.center.z - p.center.z) <= 0.55 * c.anchor.d,
+    );
+    if (hit) hit.items.push(p);
+    else clusters.push({ anchor: p, items: [p] });
+  }
+  if (clusters.length !== 4) return;
+  const byKey = new Map<string, number>();
+  const pivotCenter: THREE.Vector3[] = [];
+  const pivotRadius: number[] = [];
+  for (let ci = 0; ci < clusters.length; ci++) {
+    const c = clusters[ci].anchor.center;
+    const key = (c.x < 0 ? 'L' : 'R') + (c.z >= 0 ? 'F' : 'B');
+    if (byKey.has(key)) return;
+    byKey.set(key, ci);
+    // The axle runs through the middle of the whole wheel, not its largest island
+    // (e.g. a hub cap sits outboard of a brake disc).
+    const union = new THREE.Box3();
+    let radius = 0;
+    for (const p of clusters[ci].items) {
+      union.union(p.box);
+      radius = Math.max(radius, p.d / 2);
+    }
+    pivotCenter.push(union.getCenter(new THREE.Vector3()));
+    pivotRadius.push(radius * WHEEL_FIT_SCALE);
+  }
+  const compsByCluster = clusters.map(() => new Map<THREE.Mesh, Set<number>>());
+  clusters.forEach((cluster, ci) => {
+    for (const p of cluster.items) {
+      let set = compsByCluster[ci].get(p.mesh);
+      if (!set) {
+        set = new Set();
+        compsByCluster[ci].set(p.mesh, set);
+      }
+      set.add(p.comp);
+    }
+  });
+  const split = new Map<THREE.Mesh, Map<number, THREE.BufferGeometry>>();
+  for (const [mesh, info] of meshInfo) {
+    const wheelComps = new Set<number>();
+    for (const map of compsByCluster) {
+      const set = map.get(mesh);
+      if (set) for (const r of set) wheelComps.add(r);
+    }
+    const geos = new Map<number, THREE.BufferGeometry>();
+    compsByCluster.forEach((map, ci) => {
+      const set = map.get(mesh);
+      if (!set) return;
+      const g = extractGeometry(info, (root) => set.has(root), pivotCenter[ci]);
+      if (g) geos.set(ci, g);
+    });
+    split.set(mesh, geos);
+    const rest = extractGeometry(info, (root) => !wheelComps.has(root));
+    if (rest) mesh.geometry = rest;
+    else mesh.visible = false;
+  }
+  for (const [key, front] of WHEEL_ORDER) {
+    const ci = byKey.get(key)!;
+    const pivot = new THREE.Group();
+    pivot.name = `WheelPivot_${key}`;
+    pivot.userData.wheelPivot = true;
+    pivot.userData.frontWheel = front;
+    pivot.userData.wheelRadius = pivotRadius[ci];
+    pivot.position.copy(pivotCenter[ci]);
+    pivot.scale.setScalar(WHEEL_FIT_SCALE);
+    road.add(pivot);
+    pivot.updateMatrixWorld(true);
+    for (const [mesh] of meshInfo) {
+      const g = split.get(mesh)?.get(ci);
+      if (!g) continue;
+      const sub = new THREE.Mesh(g, mesh.material);
+      sub.name = mesh.name;
+      sub.castShadow = mesh.castShadow;
+      sub.receiveShadow = mesh.receiveShadow;
+      sub.frustumCulled = false;
+      pivot.add(sub);
+    }
+  }
+}
+
 /**
  * Group the modelled wheel meshes of a normalized GLB car under four pivots so they
- * can spin/steer independently of the body. Models with fused or missing wheel
- * geometry (e.g. stylized wheels merged per side) are left untouched.
+ * can spin/steer independently of the body. When wheel nodes are merged into shared
+ * meshes, fall back to splitting wheel-shaped connected components.
  */
 function buildWheelPivots(road: THREE.Group): void {
   road.updateMatrixWorld(true);
@@ -218,7 +481,6 @@ function buildWheelPivots(road: THREE.Group): void {
     }
     items.push({ mesh, center: box.getCenter(new THREE.Vector3()), box });
   });
-  if (items.length < 4) return;
   const groups = new Map<string, { center: THREE.Vector3; nodes: THREE.Mesh[]; box: THREE.Box3 }>();
   for (const it of items) {
     const key = (it.center.x < 0 ? 'L' : 'R') + (it.center.z >= 0 ? 'F' : 'B');
@@ -231,11 +493,13 @@ function buildWheelPivots(road: THREE.Group): void {
     g.box.union(it.box);
     g.nodes.push(it.mesh);
   }
-  if (groups.size !== 4 || !WHEEL_ORDER.every(([key]) => groups.has(key))) return;
+  if (groups.size !== 4 || !WHEEL_ORDER.every(([key]) => groups.has(key))) {
+    buildComponentPivots(road, inv);
+    return;
+  }
   road.updateMatrixWorld(true);
   // Source models often model wheels slightly too wide/large for their arches; fit each
   // wheel inside the body's side envelope so tyres never poke through a fender.
-  const WHEEL_FIT_SCALE = 0.93;
   for (const [key, front] of WHEEL_ORDER) {
     const g = groups.get(key)!;
     const center = g.center.clone().multiplyScalar(1 / g.nodes.length);
@@ -254,6 +518,9 @@ function buildWheelPivots(road: THREE.Group): void {
     pivot.name = `WheelPivot_${key}`;
     pivot.userData.wheelPivot = true;
     pivot.userData.frontWheel = front;
+    // attach() compensates for the pivot scale to keep the mesh's world transform,
+    // so these wheels render at their modelled (unscaled) radius.
+    pivot.userData.wheelRadius = radius;
     pivot.position.copy(center);
     pivot.scale.setScalar(WHEEL_FIT_SCALE);
     road.add(pivot);
@@ -267,7 +534,12 @@ function collectWheelPivots(road: THREE.Object3D): GlbWheelPivot[] {
   road.traverse((o) => {
     if (!o.userData?.wheelPivot) return;
     const key = o.name.replace(/^WheelPivot_/, '');
-    found.set(key, { node: o, base: o.quaternion.clone(), front: !!o.userData.frontWheel });
+    found.set(key, {
+      node: o,
+      base: o.quaternion.clone(),
+      front: !!o.userData.frontWheel,
+      radius: o.userData.wheelRadius ?? 0,
+    });
   });
   const out: GlbWheelPivot[] = [];
   for (const [key] of WHEEL_ORDER) {

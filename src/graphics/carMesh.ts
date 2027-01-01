@@ -29,6 +29,8 @@ export interface GlbWheelPivot {
   node: THREE.Object3D;
   base: THREE.Quaternion;
   front: boolean;
+  /** Visual rolling radius after normalization (metres) for speed-matched spin. */
+  radius: number;
 }
 
 export function createCarMesh(type: CarType = 'hypercar', paintColor?: number): CarVisual {
@@ -101,7 +103,8 @@ export function updateCarVisual(
       // Keep the visual steering lock inside the wheel arch so tyres never clip the fender.
       const steer = w.front ? Math.max(-0.32, Math.min(0.32, vehicle.steerAngle)) : 0;
       _qSteer.setFromAxisAngle(_up, steer);
-      _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i]);
+      const radius = w.radius > 0 ? w.radius : vehicle.config.wheels.radius;
+      _qSpin.setFromAxisAngle(_xAxis, vehicle.wheelSpin[i] * (vehicle.config.wheels.radius / radius));
       w.node.quaternion.copy(w.base).multiply(_qSteer).multiply(_qSpin);
     }
   }
