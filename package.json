@@ -19,6 +19,7 @@
     "groundclamptest": "tsx scripts/groundclamptest.ts",
     "hazardtest": "tsx scripts/hazardtest.ts",
     "regressiontest": "tsx scripts/regressiontest.ts",
+    "blackscreentest": "node scripts/blackscreentest.mjs",
     "resettest": "tsx scripts/resettest.ts",
     "jumptest": "tsx scripts/jumptest.ts"
   },

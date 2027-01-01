@@ -420,7 +420,6 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
   const pool: THREE.PointLight[] = [];
   for (let i = 0; i < Math.min(LIGHT_POOL, lightSites.length); i++) {
     const l = new THREE.PointLight(0xffffff, 0, 28, 2);
-    l.visible = false;
     group.add(l);
     pool.push(l);
   }
@@ -440,7 +439,6 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
     stats: { instances: collapsed.instances + gpuChunks, meshesCollapsed: collapsed.meshesCollapsed, lights: pool.length },
     setLightBudget(count: number) {
       lightBudget = Math.max(0, Math.min(pool.length, count));
-      if (!lightBudget) for (const l of pool) l.visible = false;
     },
     update(dt: number, _elapsed: number, target?: THREE.Vector3) {
       time += dt;
@@ -455,12 +453,13 @@ async function buildGlbMap(def: GlbMapDef, envIntensity: number, lampScale = 1, 
           for (let k = 0; k < pool.length; k++) {
             const hit = nearest[k];
             const light = pool[k];
+            // Keep lights visible and dim them to 0 instead: changing the scene's
+            // visible light count forces three.js to recompile every material.
             if (!hit || k >= lightBudget || lampScale <= 0.01) {
-              light.visible = false;
+              light.intensity = 0;
               continue;
             }
             const site = lightSites[hit.i];
-            light.visible = true;
             light.position.copy(site.pos);
             light.color.copy(site.color);
             light.distance = site.distance;
