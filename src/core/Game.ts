@@ -250,6 +250,11 @@ export class Game {
   private shadowFrame = 0;
   private prefetching = false;
   private prefetchStop = false;
+  private carBodySaved = new WeakMap<CarVisual, Map<THREE.Object3D, boolean>>();
+  private contextLost = false;
+  private pausedBeforeContextLoss = false;
+  private lastFrameErrorAt = 0;
+  private frameErrorCount = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     const lobby = loadLobby();
@@ -288,6 +293,8 @@ export class Game {
     this.skyTexture = nightSky;
 
     this.lights = createSceneLights(this.scene);
+    this.effects = new DriveEffects(this.scene);
+    this.nosVfx = new NosVfx(this.scene);
 
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_DT;
@@ -307,9 +314,6 @@ export class Game {
     this.player = this.createRacer('Kamu', 0xffffff, true, PLAYER_SLOT, playerRace, this.carId);
     this.racers.push(this.player);
     this.vehicle = this.player.vehicle;
-
-    this.effects = new DriveEffects(this.scene);
-    this.nosVfx = new NosVfx(this.scene);
 
     this.cameraRig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.cameraRig.camera);
@@ -435,6 +439,36 @@ export class Game {
     this.audio.setPaused(true);
 
     window.addEventListener('resize', () => this.onResize());
+    this.installContextHandlers();
+  }
+
+  private installContextHandlers() {
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.onContextLost();
+    });
+    canvas.addEventListener('webglcontextrestored', () => this.onContextRestored());
+  }
+
+  private onContextLost() {
+    if (this.contextLost) return;
+    this.contextLost = true;
+    console.warn('Konteks WebGL hilang; game dijeda menunggu pemulihan');
+    this.pausedBeforeContextLoss = this.paused;
+    this.renderer.setAnimationLoop(null);
+    if (this.screen === 'race' && !this.paused) this.setPaused(true);
+    this.hud.flashNotice('Konteks grafis hilang — memulihkan…');
+  }
+
+  private onContextRestored() {
+    this.contextLost = false;
+    console.warn('Konteks WebGL dipulihkan');
+    this.renderer.shadowMap.needsUpdate = true;
+    this.lights.sun.shadow.needsUpdate = true;
+    this.hud.flashNotice('Konteks grafis pulih');
+    if (!this.pausedBeforeContextLoss && this.paused) this.setPaused(false);
+    this.start();
   }
 
   private createRacer(name: string, color: number, isPlayer: boolean, slotIndex: number, race: RaceState, carId: string): Racer {
@@ -447,6 +481,7 @@ export class Game {
     );
     const visual = createCarMesh(this.carType, isPlayer ? undefined : color);
     this.scene.add(visual.group);
+    this.nosVfx.ensure(visual);
     return {
       name,
       color,
@@ -623,18 +658,20 @@ export class Game {
       const visual = await getCarVisual(carId);
       if (!this.racers.includes(racer)) return;
       this.scene.remove(racer.visual.group);
+      this.nosVfx.release(racer.visual);
       disposeCarMesh(racer.visual);
       if (!racer.isPlayer && this.quality !== 'high') {
-        visual.headlight.visible = false;
-        visual.underglow.visible = false;
+        visual.headlight.intensity = 0;
+        visual.underglow.intensity = 0;
       }
       racer.visual = visual;
       this.scene.add(visual.group);
+      this.nosVfx.ensure(visual);
       this.scene.environment = this.envTexture;
       if (this.screen !== 'race') this.warmUpRacers();
     } catch (err) {
       racer.visual.fallback = true;
-      racer.visual.group.visible = true;
+      this.setCarVisible(racer.visual, true);
       console.error(`Gagal memuat model rival ${carId}`, err);
     }
   }
@@ -643,6 +680,7 @@ export class Game {
     if (this.racers.length <= 1) return;
     for (const racer of this.racers.slice(1)) {
       this.scene.remove(racer.visual.group);
+      this.nosVfx.release(racer.visual);
       disposeCarMesh(racer.visual);
       releaseCarVisual(racer.visual);
       this.world.removeRigidBody(racer.vehicle.body);
@@ -745,6 +783,7 @@ export class Game {
     this.audio.setVersus(false);
     if (this.player2) {
       this.scene.remove(this.player2.visual.group);
+      this.nosVfx.release(this.player2.visual);
       disposeCarMesh(this.player2.visual);
       releaseCarVisual(this.player2.visual);
       this.world.removeRigidBody(this.player2.vehicle.body);
@@ -780,11 +819,37 @@ export class Game {
     this.menu.setHidden(false);
     this.audio.setPaused(true);
     this.applyMenuRender();
-    for (const r of this.racers) r.visual.group.visible = r.isPlayer && this.visualUsable(r.visual);
+    for (const r of this.racers) this.setCarVisible(r.visual, r.isPlayer && this.visualUsable(r.visual));
   }
 
   private visualUsable(visual: CarVisual): boolean {
     return !visual.placeholder || !!visual.fallback;
+  }
+
+  /**
+   * Hide/show a car's meshes without toggling the group itself: the group holds
+   * its headlight + underglow, and removing those lights from the scene changes
+   * the light count, forcing three.js to recompile every material.
+   */
+  private setCarVisible(visual: CarVisual, visible: boolean) {
+    const group = visual.group;
+    group.visible = true;
+    if (visible) {
+      const saved = this.carBodySaved.get(visual);
+      if (saved) {
+        for (const [o, v] of saved) o.visible = v;
+        this.carBodySaved.delete(visual);
+      }
+      return;
+    }
+    if (this.carBodySaved.has(visual)) return;
+    const saved = new Map<THREE.Object3D, boolean>();
+    group.traverse((o) => {
+      if (o === group || (o as THREE.Light).isLight) return;
+      saved.set(o, o.visible);
+      o.visible = false;
+    });
+    this.carBodySaved.set(visual, saved);
   }
 
   /** Menus render the light direct path so the turntable stays at 60 FPS. */
@@ -817,7 +882,7 @@ export class Game {
     document.getElementById('hud')?.classList.remove('menu-open');
     this.restoreRaceRender();
     this.audio.setPaused(false);
-    for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
+    for (const r of this.racers) this.setCarVisible(r.visual, this.visualUsable(r.visual));
     this.refreshPauseMeta();
     this.raceReady = false;
     this.restartRace();
@@ -960,7 +1025,7 @@ export class Game {
     this.player2 = p2;
     this.racers.push(p2);
     void this.loadRacerGlb(p2, car2);
-    for (const r of this.racers) r.visual.group.visible = this.visualUsable(r.visual);
+    for (const r of this.racers) this.setCarVisible(r.visual, this.visualUsable(r.visual));
     this.restartRace();
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -1279,8 +1344,10 @@ export class Game {
       if (seq !== this.carLoadSeq) return;
       if (visual !== this.player.visual) {
         this.scene.remove(this.player.visual.group);
+        this.nosVfx.release(this.player.visual);
         this.player.visual = visual;
         this.scene.add(visual.group);
+        this.nosVfx.ensure(visual);
         // GLB PBR materials need the sky environment to pick up reflections.
         this.scene.environment = this.envTexture;
         this.effects.reset();
@@ -1298,7 +1365,7 @@ export class Game {
         // Keep a drivable, visible fallback car on the showcase turntable.
         this.player.visual.fallback = true;
         if (!this.player.visual.group.parent) this.scene.add(this.player.visual.group);
-        this.player.visual.group.visible = true;
+        this.setCarVisible(this.player.visual, true);
         this.menu?.setCarFailed(true);
         if (this.screen === 'race') this.hud.flashNotice(`Gagal memuat ${this.carHudLabel(id)}`);
       }
@@ -1356,13 +1423,17 @@ export class Game {
     if (el) el.textContent = `⚙ Kualitas Grafis: ${QUALITY_LABEL[this.qualitySetting]}`;
   }
 
-  /** Rival headlights/underglow are the most expensive dynamic lights; keep them on high only. */
+  /**
+   * Rival headlights/underglow are the most expensive dynamic lights; keep them lit
+   * on high only. Lights stay visible at intensity 0 so the scene's light count
+   * never changes (which would recompile every material).
+   */
   private applyCarLightQuality() {
     const on = this.quality === 'high';
     for (const r of this.racers) {
       if (r.isPlayer) continue;
-      if (r.visual.headlight) r.visual.headlight.visible = on;
-      if (r.visual.underglow) r.visual.underglow.visible = on;
+      if (r.visual.headlight) r.visual.headlight.intensity = on ? 120 : 0;
+      if (r.visual.underglow) r.visual.underglow.intensity = on ? 2 : 0;
     }
   }
 
@@ -1441,11 +1512,11 @@ export class Game {
     if (this.screen === 'race') return;
     // Wait until every rival has its real model so the light set is final.
     if (this.racers.some((r) => !r.isPlayer && r.visual.placeholder && !r.visual.fallback)) return;
-    const hidden: THREE.Object3D[] = [];
+    const hidden: CarVisual[] = [];
     for (const r of this.racers) {
-      if (!r.visual.group.visible) {
-        r.visual.group.visible = true;
-        hidden.push(r.visual.group);
+      if (this.carBodySaved.has(r.visual)) {
+        this.setCarVisible(r.visual, true);
+        hidden.push(r.visual);
       }
     }
     try {
@@ -1454,7 +1525,7 @@ export class Game {
         if (!r.isPlayer) this.warmUpVisual(r.visual.group, true, true);
       }
     } finally {
-      for (const g of hidden) g.visible = false;
+      for (const v of hidden) this.setCarVisible(v, false);
     }
   }
 
@@ -1616,6 +1687,7 @@ export class Game {
   private rebuildWorld(def: GlbMapDef) {
     for (const r of this.racers) {
       this.scene.remove(r.visual.group);
+      this.nosVfx.release(r.visual);
       disposeCarMesh(r.visual);
       releaseCarVisual(r.visual);
       this.world.removeRigidBody(r.vehicle.body);
@@ -1639,7 +1711,8 @@ export class Game {
     this.racers.push(this.player);
     this.vehicle = this.player.vehicle;
     if (this.mode === 'race') this.spawnAiRacers();
-    for (const r of this.racers) r.visual.group.visible = (!this.home || r.isPlayer) && this.visualUsable(r.visual);
+    this.applyCarLightQuality();
+    for (const r of this.racers) this.setCarVisible(r.visual, (!this.home || r.isPlayer) && this.visualUsable(r.visual));
     void this.setCarId(this.carId);
     this.effects.reset();
     this.nosVfx.reset();
@@ -1912,9 +1985,9 @@ ${parts[2]}   ${parts[3]}`;
       if (r.isPlayer) {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, false);
         if (!r.visual.group.parent) this.scene.add(r.visual.group);
-        r.visual.group.visible = this.visualUsable(r.visual);
+        this.setCarVisible(r.visual, this.visualUsable(r.visual));
       } else {
-        r.visual.group.visible = false;
+        this.setCarVisible(r.visual, false);
       }
     }
     // Frame the showcase from the car's own bounding box so every model (GLB or
@@ -1983,7 +2056,7 @@ ${parts[2]}   ${parts[3]}`;
     const p2Nos = p2.vehicle.telemetry.nitroActive;
     p2.visual.underglow.intensity = p2Nos ? 16 : 7;
     p2.visual.underglow.color.setHex(p2Nos ? 0xff9a3c : 0x38e8ff);
-    p2.visual.group.visible = true;
+    this.setCarVisible(p2.visual, true);
     this.updateVersusHud(p2);
   }
 
@@ -2085,6 +2158,25 @@ ${parts[2]}   ${parts[3]}`;
   }
 
   private frame(nowMs: number) {
+    if (this.contextLost) return;
+    try {
+      this.frameBody(nowMs);
+    } catch (err) {
+      const now = performance.now();
+      if (now - this.lastFrameErrorAt > 1000) {
+        this.lastFrameErrorAt = now;
+        this.frameErrorCount++;
+        console.error('Kesalahan render frame', err);
+        try {
+          this.hud.flashNotice('Kesalahan grafis terdeteksi — mencoba lanjut…');
+        } catch {
+          /* HUD unavailable */
+        }
+      }
+    }
+  }
+
+  private frameBody(nowMs: number) {
     const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastTime) / 1000));
     this.lastTime = nowMs;
 
@@ -2142,13 +2234,13 @@ ${parts[2]}   ${parts[3]}`;
       if (r.isPlayer) {
         r.brakeLightsOn = this.player.brakeLightsOn;
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, r.brakeLightsOn);
-        r.visual.group.visible = this.cameraRig.mode !== 'cockpit' && this.visualUsable(r.visual);
+        this.setCarVisible(r.visual, this.cameraRig.mode !== 'cockpit' && this.visualUsable(r.visual));
         const nos = r.vehicle.telemetry.nitroActive;
         r.visual.underglow.intensity = nos ? 16 : 7;
         r.visual.underglow.color.setHex(nos ? 0xff9a3c : 0x38e8ff);
       } else {
         updateCarVisual(r.visual, r.vehicle, r.renderPos, r.renderQuat, !this.paused && r.braking);
-        r.visual.group.visible = this.visualUsable(r.visual);
+        this.setCarVisible(r.visual, this.visualUsable(r.visual));
       }
     }
     this.effects.update(dt, this.vehicle, this.player.renderPos, this.player.renderQuat, this.player.visual, this.player.brakeLightsOn);

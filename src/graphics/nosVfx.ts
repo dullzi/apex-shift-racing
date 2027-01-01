@@ -340,8 +340,9 @@ export class NosVfx {
       group.add(eg);
     }
 
+    // Stay visible (intensity 0 when idle): toggling `visible` changes the scene's
+    // light count, which makes three.js recompile every material on the track.
     const light = new THREE.PointLight(0x4fc3f7, 0, 7, 2);
-    light.visible = false;
     this.scene.add(group);
     this.scene.add(light);
 
@@ -363,6 +364,21 @@ export class NosVfx {
     return state;
   }
 
+  /** Create a car's NOS light/state up front so the scene light count never changes mid-race. */
+  ensure(visual: CarVisual) {
+    if (!this.states.has(visual)) this.createState(visual);
+  }
+
+  /** Tear down a car's NOS state once its visual leaves the scene. */
+  release(visual: CarVisual) {
+    const st = this.states.get(visual);
+    if (!st) return;
+    this.scene.remove(st.group);
+    this.scene.remove(st.light);
+    for (const m of st.mats) m.dispose();
+    this.states.delete(visual);
+  }
+
   reset() {
     for (const st of this.states.values()) {
       st.intensity = 0;
@@ -370,7 +386,6 @@ export class NosVfx {
       st.prevNitro = false;
       st.prevThrottle = 0;
       st.group.visible = false;
-      st.light.visible = false;
       st.light.intensity = 0;
     }
     this.smoke.reset();
@@ -408,7 +423,6 @@ export class NosVfx {
 
     if (vis <= 0.01) {
       st.group.visible = false;
-      st.light.visible = false;
       st.light.intensity = 0;
       return;
     }
@@ -444,14 +458,12 @@ export class NosVfx {
         : this.tmp.set(0, 0.05, -2.2);
       this.tmp2.copy(ex).add(this.tmp.set(0, 0.12, -0.4)).applyQuaternion(input.quat).add(input.pos);
       st.light.position.copy(this.tmp2);
-      st.light.visible = true;
       const mixK = 0.5 + 0.5 * Math.sin(st.time * 53.0 + 0.4);
       st.light.color.copy(this.lightColorA).lerp(this.lightColorB, mixK * 0.55);
       st.light.intensity = (12 + 9 * flick + popK * 22) * Math.min(1, vis);
       st.light.distance = 7;
       st.light.decay = 2;
     } else {
-      st.light.visible = false;
       st.light.intensity = 0;
     }
 
