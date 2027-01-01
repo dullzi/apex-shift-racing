@@ -52,6 +52,7 @@ import { Input } from './input';
 import { Controls } from './controls';
 import { Hud, type RaceView, type RearCarInfo } from '../ui/hud';
 import { AudioEngine } from '../audio/audio';
+import { MenuAudio } from '../audio/menuAudio';
 import { AiDriver, type AiStyle, type Difficulty } from '../ai/AiDriver';
 import { measureBrakeDecel } from '../ai/braking';
 import { computeRaceDistance, rankRacers, rubberBandFactor } from '../ai/standings';
@@ -200,6 +201,7 @@ export class Game {
   readonly input = new Input(this.controls);
   readonly hud: Hud;
   readonly audio: AudioEngine;
+  readonly menuAudio = new MenuAudio();
   readonly promo: PromoMode;
   private promoReturn: { screen: MenuScreen | 'race'; paused: boolean } | null = null;
 
@@ -365,18 +367,35 @@ export class Game {
       },
       onCar: (id) => {
         void this.setCarId(id);
+        const idx = CAR_CONFIGS.findIndex((c) => c.id === id);
+        this.menuAudio.setCar(Math.max(0, idx));
       },
       onTrack: (id) => this.setMap(id),
       onPreloadTrack: (id) => this.preloadMap(id),
+      onScreen: (screen) => this.menuAudio.setScreen(screen),
+      onUiSound: (kind) => {
+        if (kind === 'tick') this.menuAudio.tick();
+        else if (kind === 'back') this.menuAudio.back();
+        else this.menuAudio.confirm();
+      },
+      onToggleAudio: () => this.toggleAudioMute(),
       onMode: (m) => this.setMode(m),
       onDifficulty: (d) => this.setDifficulty(d),
       onRubberBand: (on) => this.setRubberBand(on),
       onPromo: () => {
         void this.enterPromo();
       },
-      onUiClick: () => this.audio.uiClick(),
+      onUiClick: () => {
+        this.audio.uiClick();
+        this.menuAudio.confirm();
+      },
       onCaptureKey: () => this.input.clear(),
     }, this.controls);
+    this.menuAudio.onMuteChange = (muted) => {
+      const el = document.getElementById('audio-indicator');
+      if (el) el.textContent = muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    };
+    this.menuAudio.setMuted(this.audio.muted);
     this.promo = new PromoMode(this.renderer);
     this.promo.onFinished = () => this.exitPromo();
     document.getElementById('res-home')?.addEventListener('click', () => this.goHome());
@@ -393,8 +412,7 @@ export class Game {
       true,
     );
     document.getElementById('vs-sound')?.addEventListener('click', () => {
-      this.audio.toggleMute();
-      this.hud.setMuted(this.audio.muted);
+      this.toggleAudioMute();
     });
     document.getElementById('versus-retry')?.addEventListener('click', () => this.restartRace());
     document.getElementById('versus-home')?.addEventListener('click', () => this.goHome());
@@ -664,6 +682,8 @@ export class Game {
   }
 
   private enterMenu(screen: MenuScreen) {
+    this.menuAudio.enterMenu();
+    this.menuAudio.setScreen(screen);
     this.exitVersus();
     this.prefetchStop = false;
     this.screen = screen;
@@ -716,6 +736,7 @@ export class Game {
     this.home = false;
     this.prefetchStop = true;
     this.menu.setHidden(true);
+    this.menuAudio.startRace();
     document.getElementById('hud')?.classList.remove('menu-open');
     this.ensureRaceWorld();
     this.restoreRaceRender();
@@ -827,6 +848,7 @@ export class Game {
     this.screen = 'race';
     this.home = false;
     this.menu.setHidden(true);
+    this.menuAudio.startRace();
     this.ensureRaceWorld();
     document.getElementById('hud')?.classList.add('menu-open');
     document.getElementById('hud')?.classList.add('versus-on');
@@ -1011,6 +1033,12 @@ export class Game {
     this.updateStandings();
   }
 
+  private toggleAudioMute() {
+    this.audio.toggleMute();
+    this.menuAudio.setMuted(this.audio.muted);
+    this.hud.setMuted(this.audio.muted);
+  }
+
   private handleHotkeys() {
     if (this.promo.busy) {
       if (this.input.wasPressed('KeyP') || this.input.wasPressed('Escape')) {
@@ -1026,8 +1054,7 @@ export class Game {
     }
     if (this.screen !== 'race') {
       if (this.input.wasPressed('KeyM')) {
-        this.audio.toggleMute();
-        this.hud.setMuted(this.audio.muted);
+        this.toggleAudioMute();
       }
       return;
     }
@@ -1049,8 +1076,7 @@ export class Game {
       this.audio.uiClick();
     }
     if (this.input.wasPressed('KeyM')) {
-      this.audio.toggleMute();
-      this.hud.setMuted(this.audio.muted);
+      this.toggleAudioMute();
     }
     if (this.versus) {
       if (this.input.actionPressed('p1', 'reset') && this.player2 && !this.race.finished) {

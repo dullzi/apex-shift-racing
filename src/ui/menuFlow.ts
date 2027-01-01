@@ -28,6 +28,9 @@ export interface LobbyState {
 
 export interface MenuCallbacks {
   onStart: () => void;
+  onScreen?: (screen: MenuScreen) => void;
+  onUiSound?: (kind: 'tick' | 'confirm' | 'back') => void;
+  onToggleAudio?: () => void;
   onStartVersus: (car1: string, car2: string) => void;
   onPromo: () => void;
   onCar: (id: string) => void;
@@ -374,6 +377,7 @@ export class MenuFlow {
           <button type="button" class="menu-btn primary" data-action="home">← KEMBALI KE BERANDA</button>
         </div>
       </section>
+      <button type="button" class="audio-indicator" id="audio-indicator" title="Suara On/Off (M)">AUDIO: OFF</button>
     `;
     document.body.appendChild(root);
     this.root = root;
@@ -404,6 +408,10 @@ export class MenuFlow {
       if (card?.dataset.track) this.cb.onPreloadTrack?.(card.dataset.track);
     });
     this.root.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#audio-indicator')) {
+        this.cb.onToggleAudio?.();
+        return;
+      }
       const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], [data-car], [data-track], [data-mode], [data-diff], [data-scheme], [data-bind]');
       if (!target) return;
       if (target.dataset.scheme) {
@@ -468,7 +476,10 @@ export class MenuFlow {
       else if (action === 'controls-done') this.finishControls();
       else if (action === 'quit') this.show('goodbye');
       else if (action === 'home') this.show('home');
-      else if (action === 'back') this.back();
+      else if (action === 'back') {
+        this.cb.onUiSound?.('back');
+        this.back();
+      }
     });
 
     const rb = this.root.querySelector<HTMLInputElement>('#menu-rb-toggle')!;
@@ -495,10 +506,12 @@ export class MenuFlow {
           e.preventDefault();
           idx = (idx + 1 + buttons.length) % buttons.length;
           buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
+          this.cb.onUiSound?.('tick');
         } else if (e.code === 'ArrowUp') {
           e.preventDefault();
           idx = (idx - 1 + buttons.length) % buttons.length;
           buttons.forEach((b, i) => b.classList.toggle('kbd-focus', i === idx));
+          this.cb.onUiSound?.('tick');
         } else if (e.code === 'Enter') {
           e.preventDefault();
           (buttons[Math.max(0, idx)] as HTMLElement).click();
@@ -511,9 +524,11 @@ export class MenuFlow {
         if (e.code === 'ArrowRight') {
           e.preventDefault();
           this.focusCar((this.carFocus + 1) % CAR_CONFIGS.length, true);
+          this.cb.onUiSound?.('tick');
         } else if (e.code === 'ArrowLeft') {
           e.preventDefault();
           this.focusCar((this.carFocus - 1 + CAR_CONFIGS.length) % CAR_CONFIGS.length, true);
+          this.cb.onUiSound?.('tick');
         } else if (e.code === 'Enter') {
           e.preventDefault();
           this.cb.onUiClick();
@@ -1005,6 +1020,7 @@ export class MenuFlow {
       el.classList.toggle('active', name === screen);
     }
     this.syncVersusStageUi();
+    this.cb.onScreen?.(screen);
     if (screen === 'tracks') {
       this.ensureTrackInTier();
       this.renderTracks();
