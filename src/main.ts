@@ -32,7 +32,9 @@ async function boot() {
     setSys('shaders', pct >= 35);
     setSys('vehicle', pct >= 70);
   };
-  const unsubscribe = subscribeAssetProgress((snap) => renderBoot(snap.fraction, snap.label));
+  // Asset snapshots cover the first 80% of boot; the final 20% is warm-up work, so
+  // scale them here or the bar would show 100% and then sit there for seconds.
+  const unsubscribe = subscribeAssetProgress((snap) => renderBoot(snap.fraction * 0.8, snap.label));
   renderBoot(0, 'aset');
 
   await RAPIER.init();
@@ -45,13 +47,13 @@ async function boot() {
     new Promise((resolve) => setTimeout(resolve, 60000)),
   ]);
   await Promise.race([game.waitForAssets(), new Promise((resolve) => setTimeout(resolve, 15000))]);
-  // Let the menu render loop go live behind the boot screen, then compile every
-  // garage car in the gameplay renderer before the boot screen lifts.
-  game.start();
+  // Compile the menu scene asynchronously before the render loop starts so its first
+  // visible frame never stalls on shader linking, then start it behind the boot screen.
   await Promise.race([
     game.warmGarageCars((done, total) => renderBoot(0.8 + 0.2 * (done / Math.max(1, total)), 'model mobil')),
     new Promise((resolve) => setTimeout(resolve, 90000)),
   ]);
+  game.start();
   // Every awaited asset has settled: land on a real 100% before entering the menu.
   renderBoot(1);
   unsubscribe();
@@ -61,11 +63,12 @@ async function boot() {
     subEl.textContent = 'READY TO RACE';
     subEl.classList.add('boot-ready');
   }
-  await new Promise((resolve) => setTimeout(resolve, 260));
-  bootEl?.classList.add('boot-exit');
+  // Land on home immediately at 100%: no blocking wait after the bar fills. The CSS
+  // fade runs on its own and input stays gated until the boot overlay is gone.
+  game.finishBoot();
   document.body.classList.add('app-ready');
-  await new Promise((resolve) => setTimeout(resolve, 480));
-  bootEl?.remove();
+  bootEl?.classList.add('boot-exit');
+  window.setTimeout(() => bootEl?.remove(), 520);
 }
 
 boot().catch((err) => {

@@ -414,6 +414,7 @@ export class MenuFlow {
       }
     });
     this.root.addEventListener('click', (e) => {
+      if (!document.body.classList.contains('boot-done')) return;
       if ((e.target as HTMLElement).closest('#audio-indicator')) {
         this.cb.onToggleAudio?.();
         return;
@@ -492,7 +493,7 @@ export class MenuFlow {
     rb.addEventListener('change', () => this.cb.onRubberBand(rb.checked));
 
     window.addEventListener('keydown', (e) => {
-      if (this.hidden) return;
+      if (this.hidden || !document.body.classList.contains('boot-done')) return;
       if (this.binding) {
         e.preventDefault();
         e.stopPropagation();

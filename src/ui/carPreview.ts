@@ -106,7 +106,7 @@ export class CarPreview {
     const inflight = this.preparing.get(id);
     if (inflight) return inflight;
     const task = getCarVisual(id)
-      .then((visual) => {
+      .then(async (visual) => {
         const group = visual.group;
         // Drop the gameplay lights baked into the car group; the showroom has its own.
         const lights: THREE.Object3D[] = [];
@@ -121,7 +121,7 @@ export class CarPreview {
         const bounds = visualBox(group);
         const prepared: PreparedCar = { group, offsetY: -0.01 - bounds.min.y };
         group.position.y = prepared.offsetY;
-        this.warm(group);
+        await this.warm(group);
         this.prepared.set(id, prepared);
         this.preparing.delete(id);
         return prepared;
@@ -136,21 +136,25 @@ export class CarPreview {
 
   /**
    * Upload geometry, textures and shaders once so the first visible frame never hitches.
-   * Renders to the canvas (not an off-screen target): three.js compiles a different
-   * program per output colour space/tone mapping, so only the on-screen pipeline
-   * warms the exact shader the showroom will use.
+   * Compiles asynchronously (KHR_parallel_shader_compile) so the boot screen never
+   * freezes while shaders link; renders to the canvas so the on-screen colour
+   * space/tone mapping variant matches what the showroom will draw.
    */
-  private warm(group: THREE.Group) {
+  private warm(group: THREE.Group): Promise<void> {
     const alreadyShown = group === this.currentGroup;
     if (!alreadyShown) this.pivot.add(group);
-    try {
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.scene, this.camera);
-    } catch {
-      // Warm-up is best-effort; the scene still renders on the next frame.
-    } finally {
-      if (!alreadyShown) this.pivot.remove(group);
-    }
+    const prev = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(null);
+    return this.renderer
+      .compileAsync(this.scene, this.camera)
+      .then(() => undefined)
+      .catch(() => {
+        // Warm-up is best-effort; the scene still renders on the next frame.
+      })
+      .finally(() => {
+        this.renderer.setRenderTarget(prev);
+        if (!alreadyShown) this.pivot.remove(group);
+      });
   }
 
   /**

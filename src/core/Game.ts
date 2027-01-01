@@ -102,6 +102,8 @@ export const AI_LINEUP: AiSetup[] = [
 ];
 
 const PLAYER_SLOT = 3;
+/** Max height above the probed ground a car body may reach — keeps ramp jumps below the barrier tops. */
+const MAX_CAR_ALTITUDE = 3.0;
 
 function loadLobby(): LobbyState {
   const fallback: LobbyState = {
@@ -244,6 +246,9 @@ export class Game {
   private mapVisualTask: Promise<void> = Promise.resolve();
   private raceReady = true;
   private raceStarting = false;
+  /** True while shaders compile asynchronously; the render loop pauses so it never stalls. */
+  private compiling = false;
+  private compileDepth = 0;
   /** Marks the race-loading overlay as active so it is only updated from one flow. */
   private loadingOverlayTask = 0;
   private readonly pendingLoads = new Set<Promise<void>>();
@@ -264,7 +269,9 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoftShadowMap was removed in three r188 (it silently falls back to PCFShadowMap
+    // on the first render); set the real type up front so shaders compile against it.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -553,61 +560,115 @@ export class Game {
    * materials once in the gameplay renderer. Runs behind the boot loading screen.
    */
   private async prepareGameplayCars(ids: string[], onProgress?: (done: number, total: number) => void): Promise<void> {
-    const groups: THREE.Object3D[] = [];
     const total = ids.length;
+    const steps = total + 1;
     for (let i = 0; i < ids.length; i++) {
       try {
-        let visual = this.carVisuals.get(ids[i]);
-        if (!visual) {
-          visual = await getCarVisual(ids[i]);
-          this.carVisuals.set(ids[i], visual);
+        if (!this.carVisuals.has(ids[i])) {
+          this.carVisuals.set(ids[i], await getCarVisual(ids[i]));
         }
-        groups.push(visual.group);
       } catch {
         // A failed car falls back to its lazy load when selected.
       }
-      onProgress?.(i + 1, total);
+      onProgress?.(i + 1, steps);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
-    // Warm each car alone: three.js keys programs by the scene's light count, so
-    // only a single car's headlight + underglow may be visible per render.
-    const prevVisibility = groups.map((group) => group.visible);
-    const added: THREE.Object3D[] = [];
+    // Compile the selected showcase car (and the menu backdrop map) asynchronously so
+    // the first home frame never stalls on shader linking. Race-time variants are
+    // compiled in prepareAndStartRace. frameMenu renders straight to the canvas, so
+    // warm the screen (null target) variant.
+    // Match the exact menu scene state: rivals hidden (only the player's car lights
+    // are live) and the map's pooled lights settled onto the showcase position.
+    for (const r of this.racers) r.visual.group.visible = r.isPlayer && this.visualUsable(r.visual);
+    if (this.mapVisual) {
+      this.mapVisual.update(0.2, performance.now() / 1000, this.player.renderPos);
+    }
+    await this.compileGroupsAsync([this.scene], this.cameraRig.camera, true);
+    // Render one menu frame behind the boot screen so any remaining shader variant is
+    // linked before the loading bar reaches 100%, never after it.
+    this.frameMenu(0.016);
+    onProgress?.(steps, steps);
+  }
+
+  /** Render target the current quality path draws the scene into (null = canvas). */
+  private sceneRenderTarget(): THREE.WebGLRenderTarget | null {
+    return this.quality === 'high' ? this.composer.readBuffer : null;
+  }
+
+  /**
+   * Compile the shader variants for the given objects (using the real scene's lights)
+   * off the critical path. `compileAsync` uses KHR_parallel_shader_compile so linking
+   * never blocks the main thread (the old synchronous render stalled for seconds and
+   * froze the menu / the first race frame while audio kept playing).
+   */
+  private async compileGroupsAsync(groups: THREE.Object3D[], camera: THREE.Camera, screenTarget = false): Promise<void> {
+    const list = groups.filter((g) => !!g);
+    if (!list.length) return;
+    this.holdCompile();
+    const prev = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(screenTarget ? null : this.sceneRenderTarget());
     try {
-      for (const group of groups) {
-        for (const other of groups) if (other !== group) other.visible = false;
-        const wasParented = !!group.parent;
-        group.visible = true;
-        if (!wasParented) {
-          this.scene.add(group);
-          added.push(group);
-        }
-        this.warmUpVisualBatch([group]);
-        if (!wasParented) this.scene.remove(group);
+      for (const group of list) {
+        await this.renderer.compileAsync(group, camera, this.scene);
       }
+    } catch (err) {
+      console.warn('Kompilasi shader gagal', err);
     } finally {
-      groups.forEach((group, i) => {
-        group.visible = prevVisibility[i];
-      });
-      for (const group of added) this.scene.remove(group);
+      this.renderer.setRenderTarget(prev);
+      this.releaseCompileHold();
     }
   }
 
-  /** Render a batch of car groups once in the gameplay renderer to compile + upload them. */
-  private warmUpVisualBatch(groups: THREE.Object3D[]) {
-    if (!groups.length) return;
-    for (const group of groups) this.warmed.add(group);
-    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 60);
-    cam.position.set(4.2, 1.85, 5.0);
-    cam.lookAt(0, 0.6, 0);
-    try {
-      // Render to the canvas so three.js compiles the on-screen shader variants
-      // (tone mapping + sRGB output), not the off-screen render-target ones.
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.scene, cam);
-    } catch (err) {
-      console.warn('Warm-up mobil gagal', err);
+  /** Keep the render loop paused while shaders compile (re-entrant). */
+  private holdCompile(): void {
+    this.compileDepth++;
+    this.compiling = true;
+  }
+
+  private releaseCompileHold(): void {
+    this.compileDepth = Math.max(0, this.compileDepth - 1);
+    if (this.compileDepth === 0) this.compiling = false;
+  }
+
+  /**
+   * Build a throwaway group holding one quad per post-processing pass material so the
+   * regular scene compile picks them up with the exact race light state. Returns null
+   * when the composer has no extra materials.
+   */
+  private createPostWarmGroup(): { group: THREE.Group; dispose: () => void } | null {
+    const mats = new Set<THREE.Material>();
+    const add = (v: unknown) => {
+      if (!v) return;
+      if (Array.isArray(v)) {
+        for (const item of v) add(item);
+      } else if (typeof v === 'object') {
+        const m = v as THREE.Material & { isMaterial?: boolean; material?: THREE.Material };
+        if (m.isMaterial) mats.add(m);
+        else if (m.material) add(m.material);
+      }
+    };
+    for (const pass of this.composer.passes as unknown as Array<Record<string, unknown>>) {
+      add(pass.material);
+      add(pass.materialHighPassFilter);
+      add(pass.separableBlurMaterials);
+      add(pass.compositeMaterial);
+      add(pass.blendMaterial);
+      add(pass._materialEdges);
+      add(pass._materialWeights);
+      add(pass._materialBlend);
+      add(pass._fsQuad);
     }
+    if (!mats.size) return null;
+    const group = new THREE.Group();
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    for (const mat of mats) group.add(new THREE.Mesh(geometry, mat));
+    return {
+      group,
+      dispose: () => {
+        group.removeFromParent();
+        geometry.dispose();
+      },
+    };
   }
 
   /** Resolves once the first car, rivals and map finish loading (or fail). */
@@ -674,6 +735,15 @@ export class Game {
   start() {
     this.lastTime = performance.now();
     this.renderer.setAnimationLoop((now) => this.frame(now));
+  }
+
+  /**
+   * Called as the boot screen lifts: always land on the home screen and only then
+   * enable menu input, so a key buffered during loading can never skip to the garage.
+   */
+  finishBoot() {
+    this.enterMenu('home');
+    document.body.classList.add('boot-done');
   }
 
   private onResize() {
@@ -835,6 +905,9 @@ export class Game {
     if (this.raceStarting) return;
     this.raceStarting = true;
     this.raceReady = false;
+    // Pause the render loop while the race scene loads and compiles: rendering it before
+    // its shaders are ready is what froze the first race frame while audio kept going.
+    this.holdCompile();
     const task = ++this.loadingOverlayTask;
     const def = glbMapDef(this.mapId);
     const mapName = def?.name ?? this.mapId;
@@ -862,17 +935,52 @@ export class Game {
       this.cameraRig.snap();
       await nextFrame();
       await nextFrame();
-      if (task !== this.loadingOverlayTask) return;
+      if (task !== this.loadingOverlayTask) {
+        this.releaseCompileHold();
+        return;
+      }
+      this.setRaceLoading('Menyiapkan balapan', 'Mengompilasi shader…', 90, task);
+      // Settle the map's pooled street lights on the grid position and make sure every
+      // racer (with its headlights) is in the scene, so the compiled programs match the
+      // exact light set the race frame will render with.
+      for (const r of this.racers) {
+        if (!r.visual.group.parent) this.scene.add(r.visual.group);
+        r.visual.group.visible = true;
+      }
+      this.mapVisual?.update(0.2, performance.now() / 1000, this.player.renderPos);
+      const postWarm = this.createPostWarmGroup();
+      if (postWarm) this.scene.add(postWarm.group);
+      await Promise.race([
+        (async () => {
+          await this.compileGroupsAsync([this.scene], this.cameraRig.camera);
+          // The final output pass draws to the canvas (tone mapping + sRGB) while the
+          // intermediate passes draw into a render target: compile both variants.
+          if (postWarm && this.quality === 'high') {
+            await this.compileGroupsAsync([postWarm.group], this.cameraRig.camera, true);
+          }
+        })(),
+        new Promise<void>((resolve) => setTimeout(resolve, 25000)),
+      ]);
+      postWarm?.dispose();
+      if (task !== this.loadingOverlayTask) {
+        this.releaseCompileHold();
+        return;
+      }
       this.setRaceLoading('Menyiapkan balapan', 'Siap!', 100, task);
       await nextFrame();
-      if (task !== this.loadingOverlayTask) return;
+      if (task !== this.loadingOverlayTask) {
+        this.releaseCompileHold();
+        return;
+      }
       this.raceStarting = false;
       this.raceReady = true;
+      this.releaseCompileHold();
       this.hideRaceLoading();
       this.accumulator = 0;
       this.lastTime = performance.now();
     } catch (err) {
       if (task !== this.loadingOverlayTask) return;
+      this.releaseCompileHold();
       this.raceStarting = false;
       this.raceReady = false;
       console.error('Gagal memulai balapan', err);
@@ -1139,6 +1247,7 @@ export class Game {
   }
 
   private handleHotkeys() {
+    if (!document.body.classList.contains('boot-done')) return;
     if (this.promo.busy) {
       if (this.input.wasPressed('KeyP') || this.input.wasPressed('Escape')) {
         this.exitPromo();
@@ -1459,7 +1568,7 @@ export class Game {
     }
   }
 
-  /** Render a car once off-screen so its shaders and geometry are uploaded before the race. */
+  /** Compile a car's shaders asynchronously so geometry and pipelines are ready before it is shown. */
   private warmUpVisual(group: THREE.Object3D, atOrigin = false, force = false) {
     if (this.warmed.has(group) && !force) return;
     this.warmed.add(group);
@@ -1467,53 +1576,30 @@ export class Game {
     const pos = group.position.clone();
     group.visible = true;
     if (atOrigin) group.position.set(0, 0, 0);
-    if (!group.parent) this.scene.add(group);
-    const cam = new THREE.PerspectiveCamera(34, 1.6, 0.1, 60);
-    cam.position.set(4.2, 1.85, 5.0);
-    cam.lookAt(0, 0.6, 0);
-    const rt = new THREE.WebGLRenderTarget(64, 40, { type: THREE.HalfFloatType });
-    try {
-      this.renderer.setRenderTarget(rt);
-      this.renderer.render(this.scene, cam);
-    } catch (err) {
-      console.warn('Warm-up mobil gagal', err);
-    } finally {
-      this.renderer.setRenderTarget(null);
-      rt.dispose();
+    const added = !group.parent;
+    if (added) this.scene.add(group);
+    void this.compileGroupsAsync([group], this.cameraRig.camera).finally(() => {
       if (atOrigin) group.position.copy(pos);
       group.visible = wasVisible;
-    }
+      if (added) this.scene.remove(group);
+    });
   }
 
-  /** Compile shaders, upload textures and warm GPU pipelines ahead of the first visible frame. */
+  /** Compile the map's shaders asynchronously ahead of the first visible frame. */
   private warmUpMap(visual: LoadedGlbMap) {
     const group = visual.group;
     const prev = this.mapVisual;
     if (prev && prev.id !== visual.id) prev.group.visible = false;
-    const culled: THREE.Object3D[] = [];
-    group.traverse((o) => {
-      if (o.frustumCulled) {
-        o.frustumCulled = false;
-        culled.push(o);
-      }
-    });
+    const wasVisible = group.visible;
+    const added = !group.parent;
     group.visible = true;
-    this.scene.add(group);
-    const rt = new THREE.WebGLRenderTarget(64, 32, { type: THREE.HalfFloatType });
-    const cam = new THREE.PerspectiveCamera(70, 2, 0.1, 2000);
+    if (added) this.scene.add(group);
     visual.update(0.02, 0, new THREE.Vector3(0, 0, 0));
-    try {
-      this.renderer.setRenderTarget(rt);
-      this.renderer.render(this.scene, cam);
-    } catch (err) {
-      console.warn('Warm-up peta gagal', err);
-    } finally {
-      this.renderer.setRenderTarget(null);
-      rt.dispose();
-      for (const o of culled) o.frustumCulled = true;
-      group.removeFromParent();
+    void this.compileGroupsAsync([group], this.cameraRig.camera).finally(() => {
+      group.visible = wasVisible;
+      if (added) group.removeFromParent();
       if (prev) prev.group.visible = true;
-    }
+    });
   }
 
   private renderFrame() {
@@ -1857,7 +1943,17 @@ ${parts[2]}   ${parts[3]}`;
    */
   private clampRacersToGround() {
     for (const r of this.racers) {
-      clampVehicleToGround(this.world, r.vehicle.body, r.vehicle.wheelPositions, this.surfaces, r.ground, r.vehicle.config.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
+      const body = r.vehicle.body;
+      clampVehicleToGround(this.world, body, r.vehicle.wheelPositions, this.surfaces, r.ground, r.vehicle.config.chassis.halfHeight + CHASSIS_FLOOR_MARGIN);
+      // Ceiling: no car (player or AI) may float above the road. Ramp launches stay
+      // under the barrier top, so a jump can never clear the wall and fly off-track.
+      const p = body.translation();
+      const ceilingY = r.ground.groundY + MAX_CAR_ALTITUDE;
+      if (p.y > ceilingY) {
+        body.setTranslation({ x: p.x, y: ceilingY, z: p.z }, true);
+        const lv = body.linvel();
+        if (lv.y > 0) body.setLinvel({ x: lv.x, y: 0, z: lv.z }, true);
+      }
     }
   }
 
@@ -1896,13 +1992,15 @@ ${parts[2]}   ${parts[3]}`;
       const nearShortcut = this.track.shortcut !== null && distanceToShortcut(this.track, p.x, p.z) <= this.track.shortcut.halfWidth + 3.5;
       const limit = barrierOffsetAt(this.track, prog.s) + 2.2;
       const roadY = this.track.roadY?.[prog.index] ?? sm.pos.y;
-      const outside = Math.abs(lat) > limit + 0.8 && !nearShortcut;
-      if (!outside) {
+      const localY = r.ground.hit ? r.ground.groundY : roadY;
+      const tooHigh = p.y > localY + MAX_CAR_ALTITUDE + 0.6;
+      const sideOut = Math.abs(lat) > limit + 0.8 && !nearShortcut;
+      if (!sideOut && !tooHigh) {
         r.outOfBoundsTime = 0;
         continue;
       }
       r.outOfBoundsTime += FIXED_DT;
-      if (Math.abs(lat) > limit + 3 || p.y < roadY - 6 || r.outOfBoundsTime >= 0.5) {
+      if (Math.abs(lat) > limit + 2.5 || tooHigh || p.y < roadY - 5 || r.outOfBoundsTime >= 0.25) {
         r.outOfBoundsTime = 0;
         this.resetRacerToCheckpoint(r);
         if (r.isPlayer || r === this.player2) this.hud.flashNotice('Kembali ke lintasan');
@@ -2099,6 +2197,11 @@ ${parts[2]}   ${parts[3]}`;
 
     if (this.promo.busy) {
       this.promo.update(nowMs);
+      this.input.endFrame();
+      return;
+    }
+
+    if (this.compiling) {
       this.input.endFrame();
       return;
     }
