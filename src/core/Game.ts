@@ -2456,7 +2456,7 @@ ${parts[2]}   ${parts[3]}`;
       this.updateCelebrationCamera(dt);
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-      this.composer.render();
+      this.renderFrame();
     } else if (this.versus && this.player2 && this.cameraRig2) {
       this.renderVersus();
     } else {
